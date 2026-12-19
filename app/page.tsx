@@ -15,6 +15,9 @@ interface ProductType {
   category?: string;
 }
 
+// Replace with your exact Instagram username (without @)
+const INSTAGRAM_USERNAME = "ups.creation";
+
 // Helper Function for Price formatting
 const formatPrice = (price: string) => {
   if (!price || price.trim() === '') return '';
@@ -87,9 +90,22 @@ export default function HomePage() {
   const [currentImageIndex, setCurrentImageIndex] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Wishlist (WhatsApp Cart) States
+  // Wishlist States
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
+  const [wishlistName, setWishlistName] = useState("");
+  const [wishlistContact, setWishlistContact] = useState("");
+  const [wishlistNote, setWishlistNote] = useState("");
+  const [wishlistSending, setWishlistSending] = useState(false);
+  const [wishlistSent, setWishlistSent] = useState(false);
+
+  // Floating Custom Order Modal States
+  const [isCustomOrderOpen, setIsCustomOrderOpen] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customContact, setCustomContact] = useState("");
+  const [customDetails, setCustomDetails] = useState("");
+  const [customSending, setCustomSending] = useState(false);
+  const [customSent, setCustomSent] = useState(false);
 
   // Load saved wishlist from localStorage
   useEffect(() => {
@@ -138,10 +154,12 @@ export default function HomePage() {
         setSelectedProduct(null);
       } else if (isWishlistOpen) {
         setIsWishlistOpen(false);
+      } else if (isCustomOrderOpen) {
+        setIsCustomOrderOpen(false);
       }
     };
 
-    if (selectedProduct || isWishlistOpen) {
+    if (selectedProduct || isWishlistOpen || isCustomOrderOpen) {
       window.addEventListener('popstate', handlePopState);
       document.body.style.overflow = 'hidden';
     } else {
@@ -152,7 +170,7 @@ export default function HomePage() {
       window.removeEventListener('popstate', handlePopState);
       document.body.style.overflow = 'unset';
     };
-  }, [selectedProduct, isWishlistOpen]);
+  }, [selectedProduct, isWishlistOpen, isCustomOrderOpen]);
 
   const toggleWishlist = (productId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -217,26 +235,78 @@ export default function HomePage() {
     }
   };
 
-  const handleWishlistWhatsAppSend = () => {
+  // Submit Wishlist Enquiry to Admin Dashboard (/api/enquiries)
+  const handleWishlistEnquirySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (wishlistProducts.length === 0) return;
-    const phoneNumber = "919594790996";
+    setWishlistSending(true);
 
-    let message = `Hello UP's Creation, I want to enquire about these ${wishlistProducts.length} saved items:\n\n`;
-    wishlistProducts.forEach((item, index) => {
-      const priceText = item.price && item.price.trim() !== '' ? ` (${formatPrice(item.price)})` : '';
-      const productLink = `${window.location.origin}${window.location.pathname}?product=${item._id}`;
-      message += `${index + 1}. *${item.name}*${priceText}\n   Link: ${productLink}\n`;
-    });
-    message += `\nPlease share availability and details!`;
+    try {
+      const res = await fetch('/api/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'wishlist',
+          customerName: wishlistName.trim(),
+          customerContact: wishlistContact.trim(),
+          message: wishlistNote.trim() || `Enquiry for ${wishlistProducts.length} saved items`,
+          items: wishlistProducts.map((item) => ({
+            productId: item._id,
+            name: item.name,
+            price: item.price,
+            image: item.image,
+          })),
+        }),
+      });
 
-    const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, '_blank');
+      if (res.ok) {
+        setWishlistSent(true);
+        setWishlistName("");
+        setWishlistContact("");
+        setWishlistNote("");
+      } else {
+        alert("Could not send enquiry right now. Please try again.");
+      }
+    } catch (error) {
+      console.error("Wishlist enquiry error:", error);
+      alert("Something went wrong. Please try again.");
+    } finally {
+      setWishlistSending(false);
+    }
   };
 
-  const handleFloatingCustomOrder = () => {
-    const phoneNumber = "919594790996";
-    const message = "Hello UP's Creation! I would like to enquire about a customized handmade crochet order.";
-    window.open(`https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`, '_blank');
+  // Submit Custom Order Enquiry to Admin Dashboard (/api/enquiries)
+  const handleCustomOrderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCustomSending(true);
+
+    try {
+      const res = await fetch('/api/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'custom',
+          customerName: customName.trim(),
+          customerContact: customContact.trim(),
+          message: customDetails.trim(),
+          items: [],
+        }),
+      });
+
+      if (res.ok) {
+        setCustomSent(true);
+        setCustomName("");
+        setCustomContact("");
+        setCustomDetails("");
+      } else {
+        alert("Could not send custom order enquiry. Please try again.");
+      }
+    } catch (error) {
+      console.error("Custom order error:", error);
+      alert("Something went wrong. Please try again.");
+    } finally {
+      setCustomSending(false);
+    }
   };
 
   const imagesList = selectedProduct
@@ -545,11 +615,14 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* FLOATING ACTION BUTTONS (BOTTOM-RIGHT: WISHLIST CART + CUSTOM ORDER WHATSAPP) */}
+      {/* FLOATING ACTION BUTTONS (BOTTOM-RIGHT: WISHLIST + CUSTOM ORDER MODAL) */}
       <div className="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-3">
         {wishlistProducts.length > 0 && (
           <button
-            onClick={() => setIsWishlistOpen(true)}
+            onClick={() => {
+              setWishlistSent(false);
+              setIsWishlistOpen(true);
+            }}
             className="flex items-center gap-2 px-4 py-2.5 bg-[#a35d58] text-white rounded-full shadow-lg hover:bg-[#4a2c2a] hover:scale-105 transition-all duration-300 text-xs font-bold uppercase tracking-wider"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2">
@@ -560,18 +633,96 @@ export default function HomePage() {
         )}
 
         <button
-          onClick={handleFloatingCustomOrder}
-          title="Custom Order Enquiry on WhatsApp"
+          onClick={() => {
+            setCustomSent(false);
+            setIsCustomOrderOpen(true);
+          }}
+          title="Custom Order Enquiry"
           className="group flex items-center gap-2 px-4 py-3 bg-[#4a2c2a] text-white rounded-full shadow-xl hover:bg-[#a35d58] hover:scale-105 transition-all duration-300 border border-white/20"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
           <span className="text-[11px] font-bold uppercase tracking-widest hidden sm:inline">Custom Order</span>
         </button>
       </div>
 
-      {/* WISHLIST / WHATSAPP CART DRAWER MODAL */}
+      {/* CUSTOM ORDER MODAL (PRIVATE - NO PHONE NUMBER EXPOSED) */}
+      {isCustomOrderOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 sm:p-7 shadow-2xl border border-[#f5e1df] relative">
+            <button
+              onClick={() => setIsCustomOrderOpen(false)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#fdf7f7] text-[#4a2c2a] flex items-center justify-center hover:bg-[#a35d58] hover:text-white transition-colors font-bold text-sm"
+            >
+              ✕
+            </button>
+
+            <h3 className="text-2xl font-serif text-[#4a2c2a] mb-1">Custom Order Enquiry</h3>
+            <p className="text-xs text-[#6b4441] mb-5">Tell us what you have in mind — we&apos;ll get back to you shortly.</p>
+
+            {customSent ? (
+              <div className="text-center py-6 bg-[#fdf7f7] rounded-xl border border-[#f5e1df] p-4">
+                <p className="text-3xl mb-2">✨</p>
+                <p className="text-base font-serif text-[#4a2c2a] font-bold">Enquiry Received!</p>
+                <p className="text-xs text-[#6b4441] mt-1">Thank you! We will contact you soon.</p>
+                <button
+                  onClick={() => setIsCustomOrderOpen(false)}
+                  className="mt-4 px-6 py-2 bg-[#4a2c2a] text-white text-xs uppercase tracking-widest rounded-full font-bold"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleCustomOrderSubmit} className="flex flex-col gap-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="Your Name *"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  className="p-3 bg-[#fdf7f7] border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Phone Number or Instagram ID *"
+                  value={customContact}
+                  onChange={(e) => setCustomContact(e.target.value)}
+                  className="p-3 bg-[#fdf7f7] border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+                />
+                <textarea
+                  required
+                  rows={3}
+                  placeholder="Describe colors, design, quantity, or occasion..."
+                  value={customDetails}
+                  onChange={(e) => setCustomDetails(e.target.value)}
+                  className="p-3 bg-[#fdf7f7] border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a] resize-none"
+                ></textarea>
+
+                <button
+                  type="submit"
+                  disabled={customSending}
+                  className="w-full py-3 bg-[#4a2c2a] text-white text-xs tracking-widest uppercase font-bold rounded-lg hover:bg-[#a35d58] transition-all shadow-md disabled:opacity-50 mt-1"
+                >
+                  {customSending ? 'Sending...' : 'Send Custom Enquiry'}
+                </button>
+
+                <a
+                  href={`https://ig.me/m/${INSTAGRAM_USERNAME}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 text-center border border-[#eed6d3] text-[#4a2c2a] text-xs font-bold uppercase tracking-widest rounded-lg hover:bg-[#fceceb] transition-all"
+                >
+                  Or DM us on Instagram
+                </a>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* WISHLIST / SAVED ITEMS DRAWER MODAL */}
       {isWishlistOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-end bg-black/50 backdrop-blur-sm transition-opacity">
           <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl border-l border-[#f5e1df]">
@@ -637,15 +788,45 @@ export default function HomePage() {
 
             {wishlistProducts.length > 0 && (
               <div className="p-4 border-t border-[#f5e1df] bg-[#fdf7f7]">
-                <button
-                  onClick={handleWishlistWhatsAppSend}
-                  className="w-full py-3.5 bg-[#4a2c2a] text-white text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md flex items-center justify-center gap-2 rounded-xl"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
-                  </svg>
-                  Enquire All ({wishlistProducts.length}) via WhatsApp
-                </button>
+                {wishlistSent ? (
+                  <div className="text-center py-3">
+                    <p className="text-sm font-bold text-[#4a2c2a]">✓ Enquiry Sent Successfully!</p>
+                    <p className="text-xs text-[#6b4441] mt-1">We&apos;ll reach out to you soon.</p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleWishlistEnquirySubmit} className="flex flex-col gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Your Name *"
+                      value={wishlistName}
+                      onChange={(e) => setWishlistName(e.target.value)}
+                      className="p-2.5 bg-white border border-[#eed6d3] rounded-lg text-xs outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Phone Number or Instagram ID *"
+                      value={wishlistContact}
+                      onChange={(e) => setWishlistContact(e.target.value)}
+                      className="p-2.5 bg-white border border-[#eed6d3] rounded-lg text-xs outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Any note (color, delivery date...)"
+                      value={wishlistNote}
+                      onChange={(e) => setWishlistNote(e.target.value)}
+                      className="p-2.5 bg-white border border-[#eed6d3] rounded-lg text-xs outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={wishlistSending}
+                      className="w-full py-3 bg-[#4a2c2a] text-white text-xs tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md rounded-xl disabled:opacity-50"
+                    >
+                      {wishlistSending ? 'Sending...' : `Send Enquiry for All (${wishlistProducts.length})`}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
           </div>
@@ -774,7 +955,7 @@ export default function HomePage() {
                 <p className="text-[#6b4441] leading-relaxed mb-4 whitespace-pre-wrap font-light text-xs sm:text-sm">{selectedProduct.desc}</p>
               </div>
 
-              <WhatsAppEnquirySection product={selectedProduct} currentImage={currentImage} />
+              <DirectEnquirySection product={selectedProduct} currentImage={currentImage} />
             </div>
 
           </div>
@@ -785,51 +966,141 @@ export default function HomePage() {
   );
 }
 
-// WhatsApp Enquiry Section
-function WhatsAppEnquirySection({ product, currentImage }: { product: ProductType, currentImage: string }) {
+// Private Direct Website Enquiry Form + Instagram DM Option (Clean Toggle View)
+function DirectEnquirySection({ product, currentImage }: { product: ProductType, currentImage: string }) {
+  const [showForm, setShowForm] = useState(false);
+  const [customerName, setCustomerName] = useState("");
+  const [customerContact, setCustomerContact] = useState("");
   const [customMsg, setCustomMsg] = useState("");
-  const hasValidPrice = Boolean(product.price && product.price.trim() !== "" && product.price.trim() !== " ");
-  const [includePrice, setIncludePrice] = useState(hasValidPrice);
+  const [isSending, setIsSending] = useState(false);
+  const [isSent, setIsSent] = useState(false);
+
+  // Reset view when switching to a different product
+  useEffect(() => {
+    setShowForm(false);
+    setIsSent(false);
+  }, [product._id]);
 
   const handleQuickOptionClick = (optionText: string) => {
     setCustomMsg(prev => (prev ? `${prev}, ${optionText}` : optionText));
   };
 
-  const handleWhatsAppSend = () => {
-    const phoneNumber = "919594790996";
+  const handleSubmitEnquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSending(true);
 
-    let message = `Hello UP's Creation, I want to enquire about this product:\n\n`;
-    message += `*Product:* ${product.name}\n`;
-    if (hasValidPrice && includePrice) {
-      message += `*Price:* ${formatPrice(product.price)}\n`;
+    try {
+      const res = await fetch('/api/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'product',
+          customerName: customerName.trim(),
+          customerContact: customerContact.trim(),
+          message: customMsg.trim() || `Enquiry for ${product.name}`,
+          items: [
+            {
+              productId: product._id,
+              name: product.name,
+              price: product.price,
+              image: currentImage,
+            },
+          ],
+        }),
+      });
+
+      if (res.ok) {
+        setIsSent(true);
+        setCustomerName("");
+        setCustomerContact("");
+        setCustomMsg("");
+      } else {
+        alert("Could not send enquiry right now. Please try again.");
+      }
+    } catch (error) {
+      console.error("Enquiry submit error:", error);
+      alert("Something went wrong. Please try again.");
+    } finally {
+      setIsSending(false);
     }
-    message += `*Photo Link:* ${currentImage}\n`;
-
-    if (customMsg.trim() !== "") {
-      message += `*Custom Message:* ${customMsg}\n`;
-    }
-
-    const encodedMessage = encodeURIComponent(message);
-    const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodedMessage}`;
-
-    window.open(whatsappUrl, '_blank');
   };
 
-  return (
-    <div className="bg-[#fdf7f7] p-4 rounded-xl border border-[#f5e1df] flex flex-col gap-3 mt-auto">
-      <h4 className="text-xs font-bold text-[#4a2c2a] uppercase tracking-wider">Enquire via WhatsApp</h4>
+  if (isSent) {
+    return (
+      <div className="bg-[#fdf7f7] p-5 rounded-xl border border-[#f5e1df] text-center mt-auto">
+        <p className="text-2xl mb-1">✨</p>
+        <h4 className="text-base font-serif text-[#4a2c2a] font-bold">Enquiry Sent!</h4>
+        <p className="text-xs text-[#6b4441] mt-1">Thank you! We&apos;ll get back to you on your provided contact soon.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setIsSent(false);
+            setShowForm(false);
+          }}
+          className="mt-3 text-xs text-[#a35d58] underline font-bold uppercase tracking-wider"
+        >
+          Done
+        </button>
+      </div>
+    );
+  }
 
-      {hasValidPrice && (
-        <label className="flex items-center gap-2 text-sm text-[#6b4441] cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={includePrice}
-            onChange={(e) => setIncludePrice(e.target.checked)}
-            className="accent-[#a35d58] w-4 h-4 rounded"
-          />
-          Include Price in message
-        </label>
-      )}
+  // Default Clean View: Just 2 Buttons
+  if (!showForm) {
+    return (
+      <div className="mt-auto pt-4 flex flex-col sm:flex-row gap-2.5">
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className="flex-1 py-3.5 bg-[#4a2c2a] text-white text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md hover:shadow-lg rounded-xl"
+        >
+          Enquire Now
+        </button>
+
+        <a
+          href={`https://ig.me/m/${INSTAGRAM_USERNAME}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex-1 py-3.5 bg-white text-[#4a2c2a] border border-[#4a2c2a] text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#fceceb] transition-all duration-300 flex items-center justify-center gap-2 rounded-xl"
+        >
+          Instagram DM
+        </a>
+      </div>
+    );
+  }
+
+  // Expanded Enquiry Form View
+  return (
+    <form onSubmit={handleSubmitEnquiry} className="bg-[#fdf7f7] p-4 rounded-xl border border-[#f5e1df] flex flex-col gap-3 mt-auto">
+      <div className="flex items-center justify-between">
+        <h4 className="text-xs font-bold text-[#4a2c2a] uppercase tracking-wider">Send Product Enquiry</h4>
+        <button
+          type="button"
+          onClick={() => setShowForm(false)}
+          className="text-xs font-bold text-[#a35d58] hover:text-[#4a2c2a] transition-colors"
+        >
+          ← Back
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input
+          type="text"
+          required
+          placeholder="Your Name *"
+          value={customerName}
+          onChange={(e) => setCustomerName(e.target.value)}
+          className="p-2.5 bg-white border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+        />
+        <input
+          type="text"
+          required
+          placeholder="Phone or Insta ID *"
+          value={customerContact}
+          onChange={(e) => setCustomerContact(e.target.value)}
+          className="p-2.5 bg-white border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a]"
+        />
+      </div>
 
       <div className="flex flex-wrap gap-1.5">
         <span className="text-[11px] text-[#a35d58] font-bold w-full mb-1">Quick Options (Click to add):</span>
@@ -875,16 +1146,17 @@ function WhatsAppEnquirySection({ product, currentImage }: { product: ProductTyp
         rows={2}
         value={customMsg}
         onChange={(e) => setCustomMsg(e.target.value)}
-        className="p-3 bg-white border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a] transition-colors"
+        className="p-3 bg-white border border-[#eed6d3] rounded-lg text-sm outline-none focus:border-[#a35d58] text-[#4a2c2a] transition-colors resize-none"
       ></textarea>
 
       <button
-        onClick={handleWhatsAppSend}
-        className="w-full py-3.5 bg-[#4a2c2a] text-white text-sm tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md hover:shadow-lg flex items-center justify-center gap-2 rounded-lg"
+        type="submit"
+        disabled={isSending}
+        className="w-full py-3 bg-[#4a2c2a] text-white text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md hover:shadow-lg rounded-lg disabled:opacity-50"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-        Send Enquiry via WhatsApp
+        {isSending ? 'Sending...' : 'Send Enquiry'}
       </button>
-    </div>
+    </form>
   );
 }
+

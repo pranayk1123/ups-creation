@@ -13,6 +13,24 @@ interface ProductType {
   imgPosition: string;
 }
 
+interface EnquiryItem {
+  productId?: string;
+  name: string;
+  price?: string;
+  image?: string;
+}
+
+interface EnquiryType {
+  _id: string;
+  type: 'product' | 'wishlist' | 'custom';
+  customerName: string;
+  customerContact: string;
+  message: string;
+  items: EnquiryItem[];
+  status: 'new' | 'done';
+  createdAt: string;
+}
+
 interface CropBox {
   x: number; // percentage 0-100
   y: number; // percentage 0-100
@@ -347,7 +365,11 @@ export default function AdminPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
+  // Active Tab: Products vs Enquiries
+  const [activeTab, setActiveTab] = useState<'products' | 'enquiries'>('products');
+
   const [products, setProducts] = useState<ProductType[]>([]);
+  const [enquiries, setEnquiries] = useState<EnquiryType[]>([]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -369,6 +391,7 @@ export default function AdminPage() {
     if (sessionStorage.getItem("isAdmin") === "true") {
       setIsAuthenticated(true);
       fetchProducts();
+      fetchEnquiries();
     }
   }, []);
 
@@ -384,6 +407,7 @@ export default function AdminPage() {
         setIsAuthenticated(true);
         sessionStorage.setItem("isAdmin", "true");
         fetchProducts();
+        fetchEnquiries();
       } else {
         alert("Wrong Username or Password! Please try again.");
       }
@@ -409,6 +433,40 @@ export default function AdminPage() {
     }
   };
 
+  const fetchEnquiries = async () => {
+    try {
+      const res = await fetch('/api/enquiries');
+      const data = await res.json();
+      if (Array.isArray(data)) setEnquiries(data);
+    } catch (error) {
+      console.error("Fetch enquiries error:", error);
+    }
+  };
+
+  const handleToggleEnquiryStatus = async (id: string, currentStatus: 'new' | 'done') => {
+    const nextStatus = currentStatus === 'new' ? 'done' : 'new';
+    try {
+      const res = await fetch(`/api/enquiries?id=${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) fetchEnquiries();
+    } catch (error) {
+      console.error("Update enquiry status error:", error);
+    }
+  };
+
+  const handleDeleteEnquiry = async (id: string) => {
+    if (!window.confirm("Delete this enquiry?")) return;
+    try {
+      const res = await fetch(`/api/enquiries?id=${id}`, { method: 'DELETE' });
+      if (res.ok) fetchEnquiries();
+    } catch (error) {
+      console.error("Delete enquiry error:", error);
+    }
+  };
+
   const handleApplyCrop = async (cropBox: CropBox) => {
     if (cropIndex === null || !mediaItems[cropIndex]) return;
     try {
@@ -420,7 +478,6 @@ export default function AdminPage() {
       );
       const croppedPreviewUrl = URL.createObjectURL(croppedFile);
 
-      // Update cropped preview, file, and exact cropState IN-PLACE
       setMediaItems((prev) =>
         prev.map((item, idx) =>
           idx === cropIndex
@@ -656,6 +713,8 @@ export default function AdminPage() {
     }
   };
 
+  const newEnquiriesCount = enquiries.filter((e) => e.status === 'new').length;
+
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#fdf7f7] px-4 pt-28">
@@ -674,7 +733,7 @@ export default function AdminPage() {
       <div className="max-w-7xl mx-auto">
 
         {/* Responsive Admin Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-8 sm:mb-10 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-[#f5e1df]">
+        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-[#f5e1df]">
           <h1 className="text-2xl sm:text-3xl font-serif text-[#4a2c2a]">Admin Dashboard</h1>
           <div className="flex flex-wrap justify-center gap-3 w-full sm:w-auto">
             <button onClick={handleAddProductClick} className="flex-1 sm:flex-none px-6 py-2.5 bg-[#a35d58] text-white rounded-full font-bold uppercase tracking-widest text-xs sm:text-sm shadow-md hover:bg-[#4a2c2a] transition-all text-center">
@@ -684,6 +743,39 @@ export default function AdminPage() {
               Logout
             </button>
           </div>
+        </div>
+
+        {/* Tab Switcher: Products vs Enquiries */}
+        <div className="flex items-center gap-3 mb-8">
+          <button
+            onClick={() => setActiveTab('products')}
+            className={`px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-widest transition-all ${
+              activeTab === 'products'
+                ? 'bg-[#4a2c2a] text-white shadow-md'
+                : 'bg-white text-[#6b4441] border border-[#eed6d3] hover:border-[#a35d58]'
+            }`}
+          >
+            Products ({products.length})
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveTab('enquiries');
+              fetchEnquiries();
+            }}
+            className={`px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold uppercase tracking-widest transition-all flex items-center gap-2 ${
+              activeTab === 'enquiries'
+                ? 'bg-[#4a2c2a] text-white shadow-md'
+                : 'bg-white text-[#6b4441] border border-[#eed6d3] hover:border-[#a35d58]'
+            }`}
+          >
+            <span>Enquiries ({enquiries.length})</span>
+            {newEnquiriesCount > 0 && (
+              <span className="bg-[#a35d58] text-white text-[10px] px-2 py-0.5 rounded-full">
+                {newEnquiriesCount} New
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Add / Edit Modal Form */}
@@ -736,7 +828,6 @@ export default function AdminPage() {
                             }`}
                         >
                           <img src={item.url} alt={`Photo ${idx + 1}`} draggable={false} className="w-full h-full object-cover pointer-events-none" />
-                          {/* Order Number Badge */}
                           <span className="absolute bottom-0 left-0 bg-black/70 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-tr">
                             #{idx + 1}
                           </span>
@@ -777,7 +868,7 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {/* Mobile Gallery-Style Cropper (Restores exact previous crop box on re-edit) */}
+                {/* Mobile Gallery-Style Cropper */}
                 {cropIndex !== null && mediaItems[cropIndex] && (
                   <GalleryCropper
                     imageUrl={mediaItems[cropIndex].originalUrl}
@@ -787,7 +878,6 @@ export default function AdminPage() {
                     onClose={() => setCropIndex(null)}
                   />
                 )}
-
 
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-bold text-[#6b4441] uppercase tracking-wider">Short Description *</label>
@@ -805,26 +895,123 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* Product Grid */}
-        {isLoading ? (
-          <div className="text-center text-[#a35d58] font-bold my-20 animate-pulse text-lg tracking-widest uppercase">Loading creations...</div>
-        ) : products.length === 0 ? (
-          <div className="text-center bg-white p-10 rounded-2xl border border-[#f5e1df] max-w-lg mx-auto mt-10 shadow-sm">
-            <p className="text-3xl mb-3">🧶</p>
-            <p className="text-[#4a2c2a] font-serif text-lg">No products added yet.</p>
-            <p className="text-sm text-[#6b4441] mt-1">Click &apos;+ Add Product&apos; to build your collection.</p>
-          </div>
+        {/* TAB 1: PRODUCTS GRID */}
+        {activeTab === 'products' ? (
+          isLoading ? (
+            <div className="text-center text-[#a35d58] font-bold my-20 animate-pulse text-lg tracking-widest uppercase">Loading creations...</div>
+          ) : products.length === 0 ? (
+            <div className="text-center bg-white p-10 rounded-2xl border border-[#f5e1df] max-w-lg mx-auto mt-10 shadow-sm">
+              <p className="text-3xl mb-3">🧶</p>
+              <p className="text-[#4a2c2a] font-serif text-lg">No products added yet.</p>
+              <p className="text-sm text-[#6b4441] mt-1">Click &apos;+ Add Product&apos; to build your collection.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-8 lg:gap-12 w-full">
+              {products.map((product) => (
+                <AdminProductCard
+                  key={product._id}
+                  product={product}
+                  handleDeleteProduct={handleDeleteProduct}
+                  handleOpenEdit={handleOpenEdit}
+                />
+              ))}
+            </div>
+          )
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-8 lg:gap-12 w-full">
-            {products.map((product) => (
-              <AdminProductCard
-                key={product._id}
-                product={product}
-                handleDeleteProduct={handleDeleteProduct}
-                handleOpenEdit={handleOpenEdit}
-              />
-            ))}
+          /* TAB 2: ENQUIRIES LIST */
+          <div className="flex flex-col gap-4">
+            {enquiries.length === 0 ? (
+              <div className="text-center bg-white p-10 rounded-2xl border border-[#f5e1df] max-w-lg mx-auto mt-6 shadow-sm">
+                <p className="text-3xl mb-2">📩</p>
+                <p className="text-[#4a2c2a] font-serif text-lg">No enquiries yet.</p>
+                <p className="text-sm text-[#6b4441] mt-1">Customer enquiries from your website will appear here.</p>
+              </div>
+            ) : (
+              enquiries.map((enq) => (
+                <div
+                  key={enq._id}
+                  className={`bg-white p-5 rounded-2xl border shadow-sm transition-all ${
+                    enq.status === 'new' ? 'border-[#a35d58]/60' : 'border-[#f5e1df] opacity-75'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-full bg-[#fceceb] text-[#a35d58]">
+                        {enq.type === 'wishlist' ? 'Saved List' : enq.type === 'custom' ? 'Custom Order' : 'Product'}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-full ${
+                          enq.status === 'new' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'
+                        }`}
+                      >
+                        {enq.status === 'new' ? 'New' : 'Done'}
+                      </span>
+                      <span className="text-xs text-gray-400">
+                        {new Date(enq.createdAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
 
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleToggleEnquiryStatus(enq._id, enq.status)}
+                        className="px-3 py-1.5 text-xs font-bold rounded-lg border border-[#eed6d3] text-[#4a2c2a] hover:bg-[#fceceb] transition-colors"
+                      >
+                        {enq.status === 'new' ? '✓ Mark Done' : 'Reopen'}
+                      </button>
+                      <button
+                        onClick={() => handleDeleteEnquiry(enq._id)}
+                        className="px-3 py-1.5 text-xs font-bold rounded-lg border border-red-200 text-red-500 hover:bg-red-50 transition-colors"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm mb-3 bg-[#fdf7f7] p-3 rounded-xl border border-[#f5e1df]">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-[#a35d58] block">Customer Name</span>
+                      <span className="font-semibold text-[#4a2c2a]">{enq.customerName}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-[#a35d58] block">Contact (Phone / Insta)</span>
+                      <span className="font-semibold text-[#4a2c2a] select-all">{enq.customerContact}</span>
+                    </div>
+                  </div>
+
+                  {enq.message && (
+                    <p className="text-sm text-[#6b4441] mb-3 whitespace-pre-wrap bg-white px-1">
+                      <span className="font-bold text-[#4a2c2a]">Message: </span>
+                      {enq.message}
+                    </p>
+                  )}
+
+                  {enq.items && enq.items.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[#f5e1df]">
+                      {enq.items.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-2 bg-[#fdf7f7] px-2.5 py-1.5 rounded-lg border border-[#eed6d3]">
+                          {item.image && (
+                            <div className="relative w-8 h-8 rounded overflow-hidden flex-shrink-0">
+                              <Image src={item.image} alt={item.name} fill className="object-cover" />
+                            </div>
+                          )}
+                          <div className="text-xs">
+                            <p className="font-semibold text-[#4a2c2a]">{item.name}</p>
+                            {item.price && item.price.trim() !== '' && (
+                              <p className="text-[10px] text-[#8c4f4a]">{formatPrice(item.price)}</p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>
@@ -851,13 +1038,12 @@ function AdminProductCard({ product, handleDeleteProduct, handleOpenEdit }: { pr
       {/* Consistent 1:1 Square Box matching Home Page */}
       <div className="w-full aspect-square bg-[#fdf7f7] mb-3 sm:mb-4 relative overflow-hidden rounded-lg flex items-center justify-center border border-[#f5e1df]">
         <Image
-  src={activeImage}
-  alt={product.name}
-  fill
-  sizes="(max-width: 768px) 50vw, 33vw"
-  className="object-cover transition-transform duration-500 group-hover:scale-105"
-/>
-
+          src={activeImage}
+          alt={product.name}
+          fill
+          sizes="(max-width: 768px) 50vw, 33vw"
+          className="object-cover transition-transform duration-500 group-hover:scale-105"
+        />
       </div>
 
       {product.images && product.images.length > 1 && (
@@ -869,7 +1055,6 @@ function AdminProductCard({ product, handleDeleteProduct, handleOpenEdit }: { pr
               className={`relative w-10 h-10 sm:w-12 sm:h-12 flex-shrink-0 rounded-lg border-2 overflow-hidden bg-[#fdf7f7] cursor-pointer transition-all ${activeImage === imgUrl ? 'border-[#a35d58] scale-105 shadow-md' : 'border-transparent opacity-70 hover:opacity-100'}`}
             >
               <Image src={imgUrl} alt={`Thumb ${i}`} fill className="object-cover" />
-
             </div>
           ))}
         </div>
@@ -884,7 +1069,7 @@ function AdminProductCard({ product, handleDeleteProduct, handleOpenEdit }: { pr
         </div>
         <p className="text-[10px] sm:text-xs text-[#a35d58] mt-3 font-bold uppercase tracking-widest bg-[#fceceb] inline-block px-3 py-1 rounded-full mx-auto">
           {product.images && product.images.length > 1 ? `${product.images.length} Photos` : '1 Photo'}
-            </p>
+        </p>
       </div>
     </div>
   );
