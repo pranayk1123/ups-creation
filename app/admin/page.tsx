@@ -1,4 +1,4 @@
-"use client"; 
+"use client";
 
 import Image from 'next/image';
 import { useState, useEffect, useRef } from 'react';
@@ -9,9 +9,28 @@ interface ProductType {
   price: string;
   desc: string;
   image: string;
-  images?: string[]; 
+  images?: string[];
   imgPosition: string;
 }
+
+interface CropBox {
+  x: number; // percentage 0-100
+  y: number; // percentage 0-100
+  width: number; // percentage 0-100
+  height: number; // percentage 0-100
+  rotation: number; // degrees
+}
+
+interface MediaItem {
+  id: string;
+  url: string;
+  originalUrl: string;
+  cropState?: CropBox;
+  file?: File;
+  originalFile?: File;
+}
+
+const DEFAULT_CROP: CropBox = { x: 10, y: 10, width: 80, height: 80, rotation: 0 };
 
 // Helper Function for Price formatting
 const formatPrice = (price: string) => {
@@ -23,6 +42,306 @@ const formatPrice = (price: string) => {
   return `₹ ${price}`;
 };
 
+// Helper to crop & rotate image using percentage crop box
+const getCroppedImgFromPercent = async (
+  imageSrc: string,
+  cropBox: CropBox,
+  fileName = "cropped-product.jpg"
+): Promise<File> => {
+  const image = new window.Image();
+  image.crossOrigin = "anonymous";
+  image.src = imageSrc;
+
+  await new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = reject;
+  });
+
+  const rad = (cropBox.rotation * Math.PI) / 180;
+  const sin = Math.abs(Math.sin(rad));
+  const cos = Math.abs(Math.cos(rad));
+  const bBoxWidth = image.width * cos + image.height * sin;
+  const bBoxHeight = image.width * sin + image.height * cos;
+
+  // Step 1: Draw rotated full image
+  const tempCanvas = document.createElement("canvas");
+  const tempCtx = tempCanvas.getContext("2d");
+  if (!tempCtx) throw new Error("Canvas 2D context not available");
+
+  tempCanvas.width = bBoxWidth;
+  tempCanvas.height = bBoxHeight;
+  tempCtx.fillStyle = "#fdf7f7";
+  tempCtx.fillRect(0, 0, bBoxWidth, bBoxHeight);
+  tempCtx.translate(bBoxWidth / 2, bBoxHeight / 2);
+  tempCtx.rotate(rad);
+  tempCtx.translate(-image.width / 2, -image.height / 2);
+  tempCtx.drawImage(image, 0, 0);
+
+  // Step 2: Convert percentage box to pixels on the rotated canvas
+  const pixelX = (cropBox.x / 100) * bBoxWidth;
+  const pixelY = (cropBox.y / 100) * bBoxHeight;
+  const pixelW = Math.max(1, (cropBox.width / 100) * bBoxWidth);
+  const pixelH = Math.max(1, (cropBox.height / 100) * bBoxHeight);
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context not available");
+
+  canvas.width = pixelW;
+  canvas.height = pixelH;
+  ctx.fillStyle = "#fdf7f7";
+  ctx.fillRect(0, 0, pixelW, pixelH);
+
+  ctx.drawImage(tempCanvas, pixelX, pixelY, pixelW, pixelH, 0, 0, pixelW, pixelH);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("Canvas is empty"));
+          return;
+        }
+        resolve(new File([blob], fileName, { type: "image/jpeg" }));
+      },
+      "image/jpeg",
+      0.95
+    );
+  });
+};
+
+// Extract saved originals & crop states from imgPosition
+const extractSavedMeta = (imgPosition?: string): { originals: string[]; crops: (CropBox | null)[] } => {
+  if (!imgPosition || !imgPosition.startsWith("center_1_")) {
+    return { originals: [], crops: [] };
+  }
+  try {
+    const parsed = JSON.parse(imgPosition.slice(9));
+    if (Array.isArray(parsed)) {
+      return { originals: parsed, crops: [] };
+    }
+    return {
+      originals: Array.isArray(parsed.originals) ? parsed.originals : [],
+      crops: Array.isArray(parsed.crops) ? parsed.crops : [],
+    };
+  } catch {
+    return { originals: [], crops: [] };
+  }
+};
+
+type DragMode = 'move' | 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se' | null;
+
+// Mobile Gallery-Style 8-Handle Cropper Component
+function GalleryCropper({
+  imageUrl,
+  initialCrop,
+  photoNumber,
+  onApply,
+  onClose,
+}: {
+  imageUrl: string;
+  initialCrop?: CropBox;
+  photoNumber: number;
+  onApply: (cropBox: CropBox) => void;
+  onClose: () => void;
+}) {
+  const [box, setBox] = useState<CropBox>(initialCrop || DEFAULT_CROP);
+  const [lockSquare, setLockSquare] = useState<boolean>(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const dragState = useRef<{
+    mode: DragMode;
+    startX: number;
+    startY: number;
+    startBox: CropBox;
+  }>({ mode: null, startX: 0, startY: 0, startBox: DEFAULT_CROP });
+
+  useEffect(() => {
+    setBox(initialCrop || DEFAULT_CROP);
+  }, [imageUrl, initialCrop]);
+
+  const startDrag = (e: React.PointerEvent, mode: DragMode) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    dragState.current = {
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      startBox: { ...box },
+    };
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const { mode, startX, startY, startBox } = dragState.current;
+    if (!mode || !containerRef.current) return;
+
+    const rect = containerRef.current.getBoundingClientRect();
+    const dx = ((e.clientX - startX) / rect.width) * 100;
+    const dy = ((e.clientY - startY) / rect.height) * 100;
+    const minSize = 12;
+
+    let { x, y, width, height } = startBox;
+
+    if (mode === 'move') {
+      x = Math.min(Math.max(0, x + dx), 100 - width);
+      y = Math.min(Math.max(0, y + dy), 100 - height);
+    } else {
+      if (mode.includes('e')) {
+        width = Math.min(Math.max(minSize, width + dx), 100 - x);
+      }
+      if (mode.includes('s')) {
+        height = Math.min(Math.max(minSize, height + dy), 100 - y);
+      }
+      if (mode.includes('w')) {
+        const newX = Math.min(Math.max(0, x + dx), x + width - minSize);
+        width = width + (x - newX);
+        x = newX;
+      }
+      if (mode.includes('n')) {
+        const newY = Math.min(Math.max(0, y + dy), y + height - minSize);
+        height = height + (y - newY);
+        y = newY;
+      }
+
+      if (lockSquare) {
+        const aspect = rect.width / rect.height;
+        if (mode === 'n' || mode === 's') {
+          width = Math.min(height / aspect, 100 - x);
+          height = width * aspect;
+        } else {
+          height = Math.min(width * aspect, 100 - y);
+          width = height / aspect;
+        }
+      }
+    }
+
+    setBox((prev) => ({
+      ...prev,
+      x: Number(x.toFixed(2)),
+      y: Number(y.toFixed(2)),
+      width: Number(width.toFixed(2)),
+      height: Number(height.toFixed(2)),
+    }));
+  };
+
+  const endDrag = () => {
+    dragState.current.mode = null;
+  };
+
+  return (
+    <div className="flex flex-col gap-3 p-4 bg-white border-2 border-[#a35d58]/40 rounded-xl shadow-md">
+      <div className="flex justify-between items-center">
+        <div>
+          <label className="text-sm text-[#4a2c2a] font-bold">Crop Photo #{photoNumber}</label>
+          <p className="text-[10px] text-[#6b4441]">Drag any corner or edge like your phone gallery.</p>
+        </div>
+        <button type="button" onClick={onClose} className="text-xs text-gray-500 hover:text-red-500 font-bold">
+          Close
+        </button>
+      </div>
+
+      {/* Mode Toggle: Free vs 1:1 Square */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex bg-[#fdf7f7] p-1 rounded-lg border border-[#eed6d3]">
+          <button
+            type="button"
+            onClick={() => setLockSquare(false)}
+            className={`px-3 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all ${!lockSquare ? 'bg-[#4a2c2a] text-white shadow-sm' : 'text-[#6b4441]'
+              }`}
+          >
+            Free Crop
+          </button>
+          <button
+            type="button"
+            onClick={() => setLockSquare(true)}
+            className={`px-3 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all ${lockSquare ? 'bg-[#4a2c2a] text-white shadow-sm' : 'text-[#6b4441]'
+              }`}
+          >
+            1:1 Square
+          </button>
+        </div>
+
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setBox((prev) => ({ ...prev, rotation: (prev.rotation - 90) % 360 }))}
+            className="px-2.5 py-1 bg-[#fdf7f7] border border-[#eed6d3] rounded-md text-[10px] font-bold text-[#4a2c2a] hover:bg-[#fceceb]"
+          >
+            ↺ 90°
+          </button>
+          <button
+            type="button"
+            onClick={() => setBox((prev) => ({ ...prev, rotation: (prev.rotation + 90) % 360 }))}
+            className="px-2.5 py-1 bg-[#fdf7f7] border border-[#eed6d3] rounded-md text-[10px] font-bold text-[#4a2c2a] hover:bg-[#fceceb]"
+          >
+            ↻ 90°
+          </button>
+        </div>
+      </div>
+
+      {/* Interactive Crop Canvas */}
+      <div className="w-full bg-[#1a1a1a] rounded-lg overflow-hidden flex items-center justify-center p-2 select-none">
+        <div
+          ref={containerRef}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          className="relative inline-block max-w-full max-h-[360px] touch-none"
+        >
+          <img
+            src={imageUrl}
+            alt="Crop Target"
+            draggable={false}
+            className="block max-w-full max-h-[360px] w-auto h-auto pointer-events-none select-none"
+            style={{ transform: `rotate(${box.rotation}deg)` }}
+          />
+
+          {/* Dimmed Backdrop Outside Crop Box */}
+          <div
+            style={{
+              left: `${box.x}%`,
+              top: `${box.y}%`,
+              width: `${box.width}%`,
+              height: `${box.height}%`,
+              boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.58)',
+            }}
+            onPointerDown={(e) => startDrag(e, 'move')}
+            className="absolute border-2 border-white cursor-move"
+          >
+            {/* 3x3 Rule of Thirds Grid */}
+            <div className="absolute inset-0 pointer-events-none">
+              <div className="absolute top-1/3 left-0 right-0 h-[1px] bg-white/40" />
+              <div className="absolute top-2/3 left-0 right-0 h-[1px] bg-white/40" />
+              <div className="absolute left-1/3 top-0 bottom-0 w-[1px] bg-white/40" />
+              <div className="absolute left-2/3 top-0 bottom-0 w-[1px] bg-white/40" />
+            </div>
+
+            {/* 4 Corner Handles */}
+            <div onPointerDown={(e) => startDrag(e, 'nw')} className="absolute -top-2 -left-2 w-5 h-5 border-t-4 border-l-4 border-white cursor-nwse-resize" />
+            <div onPointerDown={(e) => startDrag(e, 'ne')} className="absolute -top-2 -right-2 w-5 h-5 border-t-4 border-r-4 border-white cursor-nesw-resize" />
+            <div onPointerDown={(e) => startDrag(e, 'sw')} className="absolute -bottom-2 -left-2 w-5 h-5 border-b-4 border-l-4 border-white cursor-nesw-resize" />
+            <div onPointerDown={(e) => startDrag(e, 'se')} className="absolute -bottom-2 -right-2 w-5 h-5 border-b-4 border-r-4 border-white cursor-nwse-resize" />
+
+            {/* 4 Side Edge Handles */}
+            <div onPointerDown={(e) => startDrag(e, 'n')} className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-8 h-3 bg-white/90 rounded-full cursor-ns-resize shadow" />
+            <div onPointerDown={(e) => startDrag(e, 's')} className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-8 h-3 bg-white/90 rounded-full cursor-ns-resize shadow" />
+            <div onPointerDown={(e) => startDrag(e, 'w')} className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 bg-white/90 rounded-full cursor-ew-resize shadow" />
+            <div onPointerDown={(e) => startDrag(e, 'e')} className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-8 bg-white/90 rounded-full cursor-ew-resize shadow" />
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onApply(box)}
+        className="w-full py-2.5 bg-[#4a2c2a] text-white text-xs font-bold uppercase tracking-widest rounded-lg hover:bg-[#a35d58] transition-colors shadow-sm"
+      >
+        ✓ Apply Crop to Photo #{photoNumber}
+      </button>
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [username, setUsername] = useState('');
@@ -31,28 +350,20 @@ export default function AdminPage() {
   const [products, setProducts] = useState<ProductType[]>([]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  
+  const [isSaving, setIsSaving] = useState(false);
+
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [newProduct, setNewProduct] = useState({
-    name: '', price: '', desc: '', image: '', imgPosition: '50% 50%_1',
+    name: '', price: '', desc: '', image: '', imgPosition: 'center',
   });
-  
-  const [currentImages, setCurrentImages] = useState<string[]>([]);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  
-  // Live Image Preview & 3D Slider State
-  const [previewImage, setPreviewImage] = useState<string | null>(null);
-  const [imgPosX, setImgPosX] = useState<number>(50);
-  const [imgPosY, setImgPosY] = useState<number>(50);
-  const [imgScale, setImgScale] = useState<number>(1);
 
-  // Touch and Drag states for interactive image adjustment
-  const previewRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [posStart, setPosStart] = useState({ x: 50, y: 50 });
-  const [pinchStartDist, setPinchStartDist] = useState<number | null>(null);
-  const [scaleStart, setScaleStart] = useState(1);
+  // Unified ordered list of all photos
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+  const [cropIndex, setCropIndex] = useState<number | null>(null);
+
+  // Drag & Drop Reorder States
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   useEffect(() => {
     if (sessionStorage.getItem("isAdmin") === "true") {
@@ -98,26 +409,122 @@ export default function AdminPage() {
     }
   };
 
-  // Fixed: Append new files to the array instead of replacing, to support multiple uploads properly
+  const handleApplyCrop = async (cropBox: CropBox) => {
+    if (cropIndex === null || !mediaItems[cropIndex]) return;
+    try {
+      const targetItem = mediaItems[cropIndex];
+      const croppedFile = await getCroppedImgFromPercent(
+        targetItem.originalUrl,
+        cropBox,
+        `crop-${Date.now()}.jpg`
+      );
+      const croppedPreviewUrl = URL.createObjectURL(croppedFile);
+
+      // Update cropped preview, file, and exact cropState IN-PLACE
+      setMediaItems((prev) =>
+        prev.map((item, idx) =>
+          idx === cropIndex
+            ? { ...item, url: croppedPreviewUrl, file: croppedFile, cropState: cropBox }
+            : item
+        )
+      );
+
+      setCropIndex(null);
+    } catch (error) {
+      console.error("Crop failed:", error);
+      alert("Could not crop this image. If it is an external URL, try uploading the image file directly.");
+    }
+  };
+
+  // Modern Drag & Drop Handlers
+  const handleDragStart = (idx: number) => {
+    setDraggedIdx(idx);
+  };
+
+  const handleDragOver = (e: React.DragEvent, idx: number) => {
+    e.preventDefault();
+    if (dragOverIdx !== idx) setDragOverIdx(idx);
+  };
+
+  const handleDrop = (e: React.DragEvent, dropIdx: number) => {
+    e.preventDefault();
+    if (draggedIdx === null || draggedIdx === dropIdx) {
+      setDraggedIdx(null);
+      setDragOverIdx(null);
+      return;
+    }
+
+    setMediaItems((prev) => {
+      const updated = [...prev];
+      const [moved] = updated.splice(draggedIdx, 1);
+      updated.splice(dropIdx, 0, moved);
+      return updated;
+    });
+
+    if (cropIndex === draggedIdx) {
+      setCropIndex(dropIdx);
+    } else if (cropIndex !== null) {
+      if (draggedIdx < cropIndex && dropIdx >= cropIndex) setCropIndex(cropIndex - 1);
+      else if (draggedIdx > cropIndex && dropIdx <= cropIndex) setCropIndex(cropIndex + 1);
+    }
+
+    setDraggedIdx(null);
+    setDragOverIdx(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedIdx(null);
+    setDragOverIdx(null);
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const filesArray = Array.from(e.target.files);
-      setSelectedFiles((prev) => [...prev, ...filesArray]);
-      setNewProduct({ ...newProduct, image: '' }); 
-      setPreviewImage(URL.createObjectURL(filesArray[0]));
+      const startIndex = mediaItems.length;
+      const newItems: MediaItem[] = filesArray.map((file, idx) => {
+        const objectUrl = URL.createObjectURL(file);
+        return {
+          id: `file-${Date.now()}-${idx}`,
+          url: objectUrl,
+          originalUrl: objectUrl,
+          file,
+          originalFile: file,
+        };
+      });
+
+      setMediaItems((prev) => [...prev, ...newItems]);
+      setCropIndex(startIndex);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddImageUrl = () => {
+    const trimmedUrl = newProduct.image.trim();
+    if (!trimmedUrl) return;
+    const newIndex = mediaItems.length;
+    setMediaItems((prev) => [
+      ...prev,
+      { id: `url-${Date.now()}`, url: trimmedUrl, originalUrl: trimmedUrl },
+    ]);
+    setNewProduct((prev) => ({ ...prev, image: '' }));
+    setCropIndex(newIndex);
+  };
+
+  const handleRemoveMediaItem = (indexToRemove: number) => {
+    setMediaItems((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    if (cropIndex === indexToRemove) {
+      setCropIndex(null);
+    } else if (cropIndex !== null && cropIndex > indexToRemove) {
+      setCropIndex(cropIndex - 1);
     }
   };
 
   const handleAddProductClick = () => {
     setEditingProductId(null);
-    setNewProduct({ name: '', price: '', desc: '', image: '', imgPosition: '50% 50%_1' });
-    setCurrentImages([]);
-    setSelectedFiles([]);
-    setPreviewImage(null);
-    setImgPosX(50);
-    setImgPosY(50);
-    setImgScale(1);
-    setIsFormOpen(true); 
+    setNewProduct({ name: '', price: '', desc: '', image: '', imgPosition: 'center' });
+    setMediaItems([]);
+    setCropIndex(null);
+    setIsFormOpen(true);
   };
 
   const handleOpenEdit = (product: ProductType) => {
@@ -127,101 +534,89 @@ export default function AdminPage() {
       price: product.price === ' ' ? '' : product.price,
       desc: product.desc,
       image: '',
-      imgPosition: product.imgPosition || '50% 50%_1',
+      imgPosition: 'center',
     });
-    
-    const existingImages = product.images && product.images.length > 0 ? product.images : [product.image];
-    setCurrentImages(existingImages);
-    setPreviewImage(existingImages[0] || null);
-    setSelectedFiles([]);
-    
-    let defaultX = 50;
-    let defaultY = 50;
-    let defaultScale = 1;
-    
-    if (product.imgPosition) {
-      const parts = product.imgPosition.split('_');
-      const posStr = parts[0];
-      if (parts[1]) defaultScale = parseFloat(parts[1]);
 
-      if (posStr === 'top') { defaultX = 50; defaultY = 0; }
-      else if (posStr === 'bottom') { defaultX = 50; defaultY = 100; }
-      else if (posStr === 'left') { defaultX = 0; defaultY = 50; }
-      else if (posStr === 'right') { defaultX = 100; defaultY = 50; }
-      else if (posStr.includes('%')) {
-        const matches = posStr.match(/\d+/g);
-        if (matches && matches.length >= 2) {
-          defaultX = parseInt(matches[0]);
-          defaultY = parseInt(matches[1]);
-        } else if (matches && matches.length === 1) {
-          defaultX = 50;
-          defaultY = parseInt(matches[0]);
-        }
-      }
-    }
-    
-    setImgPosX(defaultX);
-    setImgPosY(defaultY);
-    setImgScale(defaultScale);
+    const existingImages = product.images && product.images.length > 0 ? product.images : [product.image];
+    const { originals, crops } = extractSavedMeta(product.imgPosition);
+
+    setMediaItems(
+      existingImages.filter(Boolean).map((url, idx) => ({
+        id: `existing-${idx}-${Date.now()}`,
+        url,
+        originalUrl: originals[idx] || url,
+        cropState: crops[idx] || undefined,
+      }))
+    );
+    setCropIndex(null);
     setIsFormOpen(true);
   };
 
-  const handleRemoveExistingImage = (indexToRemove: number) => {
-    const updatedImages = currentImages.filter((_, idx) => idx !== indexToRemove);
-    setCurrentImages(updatedImages);
-    if (updatedImages.length > 0) setPreviewImage(updatedImages[0]);
-    else if (selectedFiles.length > 0) setPreviewImage(URL.createObjectURL(selectedFiles[0]));
-    else setPreviewImage(null);
-  };
-
-  // Fixed: Allow removal of newly uploaded files from the preview queue
-  const handleRemoveSelectedFile = (indexToRemove: number) => {
-    const updatedFiles = selectedFiles.filter((_, idx) => idx !== indexToRemove);
-    setSelectedFiles(updatedFiles);
-    if (updatedFiles.length > 0) setPreviewImage(URL.createObjectURL(updatedFiles[0]));
-    else if (currentImages.length > 0) setPreviewImage(currentImages[0]);
-    else setPreviewImage(newProduct.image || null);
-  };
-
   const resetForm = () => {
-    setIsFormOpen(false); 
+    setIsFormOpen(false);
     setEditingProductId(null);
-    setNewProduct({ name: '', price: '', desc: '', image: '', imgPosition: '50% 50%_1' });
-    setCurrentImages([]);
-    setSelectedFiles([]);
-    setPreviewImage(null);
-    setImgPosX(50);
-    setImgPosY(50);
-    setImgScale(1);
+    setNewProduct({ name: '', price: '', desc: '', image: '', imgPosition: 'center' });
+    setMediaItems([]);
+    setCropIndex(null);
+  };
+
+  const uploadSingleFile = async (file: File): Promise<string | null> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
+      const uploadData = await uploadRes.json();
+      return uploadData.url || null;
+    } catch (error) {
+      console.error("Photo upload failed:", error);
+      return null;
+    }
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    let uploadedUrls = [...currentImages];
+    setIsSaving(true);
 
-    if (selectedFiles.length > 0) {
-      for (const file of selectedFiles) {
-        const formData = new FormData();
-        formData.append("file", file);
-        try {
-          const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
-          const uploadData = await uploadRes.json();
-          if (uploadData.url) {
-            uploadedUrls.push(uploadData.url);
-          }
-        } catch (error) {
-          console.error("Photo upload failed:", error);
+    const uploadedUrls: string[] = [];
+    const originalUrls: string[] = [];
+    const savedCrops: (CropBox | null)[] = [];
+
+    for (const item of mediaItems) {
+      let finalDisplayUrl = item.url;
+      let finalOriginalUrl = item.originalUrl;
+
+      if (item.file && item.originalFile && item.file === item.originalFile) {
+        const uploaded = await uploadSingleFile(item.file);
+        if (uploaded) {
+          finalDisplayUrl = uploaded;
+          finalOriginalUrl = uploaded;
+        }
+      } else {
+        if (item.file) {
+          const uploadedCropped = await uploadSingleFile(item.file);
+          if (uploadedCropped) finalDisplayUrl = uploadedCropped;
+        }
+        if (item.originalFile) {
+          const uploadedOrig = await uploadSingleFile(item.originalFile);
+          if (uploadedOrig) finalOriginalUrl = uploadedOrig;
         }
       }
+
+      uploadedUrls.push(finalDisplayUrl);
+      originalUrls.push(finalOriginalUrl);
+      savedCrops.push(item.cropState || null);
     }
 
     if (newProduct.image.trim() !== '') {
-      uploadedUrls.push(newProduct.image.trim());
+      const trimmed = newProduct.image.trim();
+      uploadedUrls.push(trimmed);
+      originalUrls.push(trimmed);
+      savedCrops.push(null);
     }
 
     const finalImage = uploadedUrls.length > 0 ? uploadedUrls[0] : '/logo.jpg.jpeg';
     const finalPrice = newProduct.price.trim() === '' ? ' ' : newProduct.price;
-    const finalImgPosition = `${imgPosX}% ${imgPosY}%_${imgScale}`; 
+    const finalImgPosition = `center_1_${JSON.stringify({ originals: originalUrls, crops: savedCrops })}`;
 
     try {
       const url = editingProductId ? `/api/products?id=${editingProductId}` : '/api/products';
@@ -230,12 +625,12 @@ export default function AdminPage() {
       const res = await fetch(url, {
         method: method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          ...newProduct, 
-          price: finalPrice, 
+        body: JSON.stringify({
+          ...newProduct,
+          price: finalPrice,
           image: finalImage,
           images: uploadedUrls,
-          imgPosition: finalImgPosition
+          imgPosition: finalImgPosition,
         }),
       });
 
@@ -245,6 +640,8 @@ export default function AdminPage() {
       }
     } catch (error) {
       console.error("Error saving product:", error);
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -257,72 +654,6 @@ export default function AdminPage() {
     } catch (error) {
       console.error("Error deleting product:", error);
     }
-  };
-
-  // --------------------------------------------------------
-  // DRAG AND PINCH-TO-ZOOM LOGIC FOR IMAGE ADJUSTER
-  // --------------------------------------------------------
-  const getTouchDistance = (touches: React.TouchList) => {
-    const dx = touches[0].clientX - touches[1].clientX;
-    const dy = touches[0].clientY - touches[1].clientY;
-    return Math.sqrt(dx * dx + dy * dy);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 2) {
-      setPinchStartDist(getTouchDistance(e.touches));
-      setScaleStart(imgScale);
-    } else if (e.touches.length === 1) {
-      setIsDragging(true);
-      setDragStart({ x: e.touches[0].clientX, y: e.touches[0].clientY });
-      setPosStart({ x: imgPosX, y: imgPosY });
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (e.touches.length === 2 && pinchStartDist) {
-      const currentDist = getTouchDistance(e.touches);
-      const scaleDiff = (currentDist / pinchStartDist) - 1;
-      const newScale = Math.min(Math.max(1, scaleStart + scaleDiff), 3);
-      setImgScale(Number(newScale.toFixed(2)));
-    } else if (e.touches.length === 1 && isDragging) {
-      const deltaX = e.touches[0].clientX - dragStart.x;
-      const deltaY = e.touches[0].clientY - dragStart.y;
-      const sensitivity = 0.3; 
-      const newX = Math.min(Math.max(0, posStart.x - deltaX * sensitivity), 100);
-      const newY = Math.min(Math.max(0, posStart.y - deltaY * sensitivity), 100);
-      setImgPosX(Math.round(newX));
-      setImgPosY(Math.round(newY));
-    }
-  };
-
-  const handleTouchEnd = () => {
-    setIsDragging(false);
-    setPinchStartDist(null);
-  };
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    setIsDragging(true);
-    setDragStart({ x: e.clientX, y: e.clientY });
-    setPosStart({ x: imgPosX, y: imgPosY });
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging) return;
-    const deltaX = e.clientX - dragStart.x;
-    const deltaY = e.clientY - dragStart.y;
-    const sensitivity = 0.3; 
-    const newX = Math.min(Math.max(0, posStart.x - deltaX * sensitivity), 100);
-    const newY = Math.min(Math.max(0, posStart.y - deltaY * sensitivity), 100);
-    setImgPosX(Math.round(newX));
-    setImgPosY(Math.round(newY));
-  };
-
-  const handleMouseUp = () => setIsDragging(false);
-
-  const handleWheel = (e: React.WheelEvent) => {
-    const scaleChange = e.deltaY * -0.002;
-    setImgScale((prev) => Number(Math.min(Math.max(1, prev + scaleChange), 3).toFixed(2)));
   };
 
   if (!isAuthenticated) {
@@ -341,7 +672,7 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen bg-[#fdf7f7] pb-10 pt-28 sm:pt-32 px-4 sm:px-6">
       <div className="max-w-7xl mx-auto">
-        
+
         {/* Responsive Admin Header */}
         <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-8 sm:mb-10 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-[#f5e1df]">
           <h1 className="text-2xl sm:text-3xl font-serif text-[#4a2c2a]">Admin Dashboard</h1>
@@ -359,147 +690,121 @@ export default function AdminPage() {
         {isFormOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 py-6">
             <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-2xl max-w-lg w-full border border-[#f5e1df] max-h-[92vh] overflow-y-auto">
-              
+
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-2xl font-serif text-[#4a2c2a]">{editingProductId ? 'Edit Creation' : 'Add New Creation'}</h3>
                 <button onClick={resetForm} className="text-[#a35d58] hover:text-red-500 font-bold text-xl">✕</button>
               </div>
 
               <form onSubmit={handleSaveProduct} className="flex flex-col gap-5">
-                
+
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-bold text-[#6b4441] uppercase tracking-wider">Product Name *</label>
-                  <input type="text" placeholder="e.g. Daisy Handcrafted Hair Clip" required value={newProduct.name} onChange={(e) => setNewProduct({...newProduct, name: e.target.value})} className="p-3 border border-[#eed6d3] rounded-lg bg-[#fdf7f7] outline-none focus:border-[#a35d58] text-[#4a2c2a]" />
+                  <input type="text" placeholder="e.g. Daisy Handcrafted Hair Clip" required value={newProduct.name} onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })} className="p-3 border border-[#eed6d3] rounded-lg bg-[#fdf7f7] outline-none focus:border-[#a35d58] text-[#4a2c2a]" />
                 </div>
 
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-bold text-[#6b4441] uppercase tracking-wider">Price (Optional)</label>
-                  <input type="text" placeholder="e.g. 299" value={newProduct.price} onChange={(e) => setNewProduct({...newProduct, price: e.target.value})} className="p-3 border border-[#eed6d3] rounded-lg bg-[#fdf7f7] outline-none focus:border-[#a35d58] text-[#4a2c2a]" />
+                  <input type="text" placeholder="e.g. 299" value={newProduct.price} onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })} className="p-3 border border-[#eed6d3] rounded-lg bg-[#fdf7f7] outline-none focus:border-[#a35d58] text-[#4a2c2a]" />
                 </div>
-                
-                {/* Image Upload Section */}
+
+                {/* Modern Drag & Drop Photo Series Section */}
                 <div className="flex flex-col gap-3 p-4 bg-[#fdf7f7] border border-[#eed6d3] rounded-xl">
-                  <label className="text-sm text-[#4a2c2a] font-bold">Upload Photos</label>
-                  
-                  {/* Fixed: Display BOTH existing images and newly selected files */}
-                  {(currentImages.length > 0 || selectedFiles.length > 0) && (
-                    <div className="flex flex-wrap gap-2 mb-2">
-                      {/* Existing DB Images */}
-                      {currentImages.map((imgUrl, idx) => (
-                        <div key={`existing-${idx}`} className="relative w-14 h-14 rounded-md overflow-hidden border border-[#a35d58]/40 shadow-sm cursor-pointer" onClick={() => setPreviewImage(imgUrl)}>
-                          <img src={imgUrl} alt={`Current ${idx}`} className="w-full h-full object-cover" />
-                          <button 
-                            type="button" 
-                            onClick={(e) => { e.stopPropagation(); handleRemoveExistingImage(idx); }}
-                            className="absolute top-0 right-0 bg-red-500 text-white w-5 h-5 flex items-center justify-center text-[10px] font-bold hover:bg-red-700"
+                  <div className="flex justify-between items-center">
+                    <label className="text-sm text-[#4a2c2a] font-bold">Product Photos</label>
+                    <span className="text-[10px] text-[#a35d58] font-semibold">Drag to reorder • Tap to crop</span>
+                  </div>
+
+                  {mediaItems.length > 0 && (
+                    <div className="flex flex-wrap gap-3 mb-1">
+                      {mediaItems.map((item, idx) => (
+                        <div
+                          key={item.id}
+                          draggable
+                          onDragStart={() => handleDragStart(idx)}
+                          onDragOver={(e) => handleDragOver(e, idx)}
+                          onDrop={(e) => handleDrop(e, idx)}
+                          onDragEnd={handleDragEnd}
+                          onClick={() => setCropIndex(idx)}
+                          className={`relative w-16 h-16 rounded-lg overflow-hidden border-2 shadow-sm cursor-grab active:cursor-grabbing group transition-all duration-200 ${draggedIdx === idx
+                            ? 'opacity-40 scale-95 border-dashed border-[#a35d58]'
+                            : dragOverIdx === idx
+                              ? 'scale-110 border-[#4a2c2a] ring-2 ring-[#a35d58]/50'
+                              : cropIndex === idx
+                                ? 'border-[#4a2c2a] ring-2 ring-[#a35d58]/40'
+                                : 'border-[#a35d58]/40 hover:scale-105'
+                            }`}
+                        >
+                          <img src={item.url} alt={`Photo ${idx + 1}`} draggable={false} className="w-full h-full object-cover pointer-events-none" />
+                          {/* Order Number Badge */}
+                          <span className="absolute bottom-0 left-0 bg-black/70 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-tr">
+                            #{idx + 1}
+                          </span>
+                          <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-[9px] text-white font-bold transition-opacity">
+                            CROP
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleRemoveMediaItem(idx); }}
+                            className="absolute top-0 right-0 bg-red-500 text-white w-5 h-5 flex items-center justify-center text-[10px] font-bold hover:bg-red-700 z-10"
                           >✕</button>
                         </div>
                       ))}
-                      {/* Newly Uploaded Files */}
-                      {selectedFiles.map((file, idx) => {
-                        const tempUrl = URL.createObjectURL(file);
-                        return (
-                          <div key={`new-${idx}`} className="relative w-14 h-14 rounded-md overflow-hidden border border-[#a35d58]/40 shadow-sm cursor-pointer" onClick={() => setPreviewImage(tempUrl)}>
-                            <img src={tempUrl} alt={`New ${idx}`} className="w-full h-full object-cover" />
-                            <button 
-                              type="button" 
-                              onClick={(e) => { e.stopPropagation(); handleRemoveSelectedFile(idx); }}
-                              className="absolute top-0 right-0 bg-red-500 text-white w-5 h-5 flex items-center justify-center text-[10px] font-bold hover:bg-red-700"
-                            >✕</button>
-                          </div>
-                        );
-                      })}
                     </div>
                   )}
 
                   <input type="file" multiple accept="image/*" onChange={handleFileUpload} className="text-sm text-[#4a2c2a] file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:uppercase file:tracking-wider file:bg-[#4a2c2a] file:text-white hover:file:bg-[#a35d58] cursor-pointer" />
-                  
+
                   <div className="text-center text-xs text-[#a35d58] font-bold">OR</div>
-                  
-                  <input type="text" placeholder="Paste Image URL here..." value={newProduct.image} onChange={(e) => { 
-                    setNewProduct({...newProduct, image: e.target.value}); 
-                    setPreviewImage(e.target.value); 
-                  }} className="p-2.5 border border-[#eed6d3] rounded-lg bg-white text-sm outline-none focus:border-[#a35d58]" />
-                </div>
 
-                {/* 3D Live Image Position Preview & Adjuster */}
-                <div className="flex flex-col gap-3 p-4 bg-white border border-[#eed6d3] rounded-xl shadow-sm">
-                  <div className="flex flex-col">
-                    <label className="text-sm text-[#4a2c2a] font-bold">Interactive Adjuster</label>
-                    <p className="text-[10px] text-[#6b4441] mt-0.5">Drag to move or pinch to zoom (works on mobile too), or use the sliders.</p>
-                  </div>
-
-                  <div 
-                    ref={previewRef}
-                    onMouseDown={handleMouseDown}
-                    onMouseMove={handleMouseMove}
-                    onMouseUp={handleMouseUp}
-                    onMouseLeave={handleMouseUp}
-                    onTouchStart={handleTouchStart}
-                    onTouchMove={handleTouchMove}
-                    onTouchEnd={handleTouchEnd}
-                    onWheel={handleWheel}
-                    className="relative w-full h-44 sm:h-80 bg-[#fdf7f7] rounded-lg overflow-hidden border border-[#eed6d3] cursor-move touch-none shadow-inner"
-                  >
-                    {previewImage ? (
-                      /* Fixed: Replaced Next.js <Image> with native <img> in admin preview to prevent URL crashing errors instantly */
-                      <img
-                        src={previewImage}
-                        alt="Live Preview"
-                        className="absolute w-full h-full object-cover pointer-events-none"
-                        style={{ 
-                          objectPosition: `${imgPosX}% ${imgPosY}%`,
-                          transformOrigin: `${imgPosX}% ${imgPosY}%`, 
-                          transform: `scale(${imgScale})`
-                        }}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center text-xs text-[#a35d58]/60 font-bold">
-                        <span className="text-3xl mb-2">🖼️</span> No image selected
-                      </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Paste Image URL here..."
+                      value={newProduct.image}
+                      onChange={(e) => setNewProduct({ ...newProduct, image: e.target.value })}
+                      className="flex-1 p-2.5 border border-[#eed6d3] rounded-lg bg-white text-sm outline-none focus:border-[#a35d58]"
+                    />
+                    {newProduct.image.trim() !== '' && (
+                      <button
+                        type="button"
+                        onClick={handleAddImageUrl}
+                        className="px-3 py-2 bg-[#4a2c2a] text-white text-xs font-bold rounded-lg hover:bg-[#a35d58] transition-colors"
+                      >
+                        Add & Crop
+                      </button>
                     )}
                   </div>
-
-                  {previewImage && (
-                    <div className="flex flex-col gap-4 mt-3">
-                      <div className="flex flex-col gap-1">
-                        <div className="flex justify-between text-[10px] font-bold text-[#a35d58] uppercase tracking-widest px-1">
-                          <span>Left</span><span>Horizontal (X)</span><span>Right</span>
-                        </div>
-                        <input type="range" min="0" max="100" value={imgPosX} onChange={(e) => setImgPosX(Number(e.target.value))} className="w-full h-2 bg-[#eed6d3] rounded-lg appearance-none cursor-pointer accent-[#a35d58]" />
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <div className="flex justify-between text-[10px] font-bold text-[#a35d58] uppercase tracking-widest px-1">
-                          <span>Top</span><span>Vertical (Y)</span><span>Bottom</span>
-                        </div>
-                        <input type="range" min="0" max="100" value={imgPosY} onChange={(e) => setImgPosY(Number(e.target.value))} className="w-full h-2 bg-[#eed6d3] rounded-lg appearance-none cursor-pointer accent-[#a35d58]" />
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <div className="flex justify-between text-[10px] font-bold text-[#a35d58] uppercase tracking-widest px-1">
-                          <span>Default</span><span>Zoom (3D Scale)</span><span>Zoomed In</span>
-                        </div>
-                        <input type="range" min="1" max="3" step="0.05" value={imgScale} onChange={(e) => setImgScale(Number(e.target.value))} className="w-full h-2 bg-[#eed6d3] rounded-lg appearance-none cursor-pointer accent-[#a35d58]" />
-                      </div>
-                    </div>
-                  )}
                 </div>
+
+                {/* Mobile Gallery-Style Cropper (Restores exact previous crop box on re-edit) */}
+                {cropIndex !== null && mediaItems[cropIndex] && (
+                  <GalleryCropper
+                    imageUrl={mediaItems[cropIndex].originalUrl}
+                    initialCrop={mediaItems[cropIndex].cropState}
+                    photoNumber={cropIndex + 1}
+                    onApply={handleApplyCrop}
+                    onClose={() => setCropIndex(null)}
+                  />
+                )}
+
 
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-bold text-[#6b4441] uppercase tracking-wider">Short Description *</label>
-                  <textarea placeholder="Tell your customers about this beautiful creation..." required rows={3} value={newProduct.desc} onChange={(e) => setNewProduct({...newProduct, desc: e.target.value})} className="p-3 border border-[#eed6d3] rounded-lg bg-[#fdf7f7] outline-none focus:border-[#a35d58] text-[#4a2c2a] resize-none"></textarea>
+                  <textarea placeholder="Tell your customers about this beautiful creation..." required rows={3} value={newProduct.desc} onChange={(e) => setNewProduct({ ...newProduct, desc: e.target.value })} className="p-3 border border-[#eed6d3] rounded-lg bg-[#fdf7f7] outline-none focus:border-[#a35d58] text-[#4a2c2a] resize-none"></textarea>
                 </div>
-                
+
                 <div className="flex gap-4 mt-2">
                   <button type="button" onClick={resetForm} className="flex-1 py-3.5 text-[#4a2c2a] bg-[#fdf7f7] border border-[#eed6d3] rounded-xl font-bold hover:bg-[#fceceb] hover:border-[#a35d58] transition-colors uppercase tracking-widest text-xs">Cancel</button>
-                  <button type="submit" className="flex-1 py-3.5 text-white bg-[#a35d58] rounded-xl font-bold hover:bg-[#4a2c2a] transition-colors uppercase tracking-widest text-xs shadow-md">Save Creation</button>
+                  <button type="submit" disabled={isSaving} className="flex-1 py-3.5 text-white bg-[#a35d58] rounded-xl font-bold hover:bg-[#4a2c2a] transition-colors uppercase tracking-widest text-xs shadow-md disabled:opacity-50">
+                    {isSaving ? 'Saving...' : 'Save Creation'}
+                  </button>
                 </div>
               </form>
             </div>
           </div>
         )}
-        
+
         {/* Product Grid */}
         {isLoading ? (
           <div className="text-center text-[#a35d58] font-bold my-20 animate-pulse text-lg tracking-widest uppercase">Loading creations...</div>
@@ -507,13 +812,19 @@ export default function AdminPage() {
           <div className="text-center bg-white p-10 rounded-2xl border border-[#f5e1df] max-w-lg mx-auto mt-10 shadow-sm">
             <p className="text-3xl mb-3">🧶</p>
             <p className="text-[#4a2c2a] font-serif text-lg">No products added yet.</p>
-            <p className="text-sm text-[#6b4441] mt-1">Click '+ Add Product' to build your collection.</p>
+            <p className="text-sm text-[#6b4441] mt-1">Click &apos;+ Add Product&apos; to build your collection.</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-8 lg:gap-12 w-full">
             {products.map((product) => (
-              <AdminProductCard key={product._id} product={product} handleDeleteProduct={handleDeleteProduct} handleOpenEdit={handleOpenEdit} />
+              <AdminProductCard
+                key={product._id}
+                product={product}
+                handleDeleteProduct={handleDeleteProduct}
+                handleOpenEdit={handleOpenEdit}
+              />
             ))}
+
           </div>
         )}
       </div>
@@ -525,13 +836,9 @@ export default function AdminPage() {
 function AdminProductCard({ product, handleDeleteProduct, handleOpenEdit }: { product: ProductType, handleDeleteProduct: (id: string) => void, handleOpenEdit: (p: ProductType) => void }) {
   const [activeImage, setActiveImage] = useState(product.images?.[0] || product.image || "/logo.jpg.jpeg");
 
-  const posParts = (product.imgPosition || "50% 50%_1").split('_');
-  const objPos = posParts[0];
-  const objScale = posParts[1] || '1';
-
   return (
     <div className="group bg-white rounded-2xl p-3 sm:p-5 shadow-sm hover:shadow-xl transition-all duration-500 border border-[#f5e1df] flex flex-col relative overflow-hidden">
-      
+
       <div className="absolute top-2 right-2 sm:top-3 sm:right-3 flex gap-2 z-20">
         <button onClick={() => handleOpenEdit(product)} className="w-8 h-8 sm:w-9 sm:h-9 bg-white/90 backdrop-blur text-[#4a2c2a] border border-[#eed6d3] rounded-full flex items-center justify-center transition-all duration-300 hover:bg-[#4a2c2a] hover:text-white hover:border-transparent shadow-sm text-sm" title="Edit Product">
           ✎
@@ -540,32 +847,29 @@ function AdminProductCard({ product, handleDeleteProduct, handleOpenEdit }: { pr
           ✕
         </button>
       </div>
-      
-      <div className="w-full h-44 sm:h-80 bg-[#fdf7f7] mb-3 sm:mb-4 relative overflow-hidden rounded-lg flex items-center justify-center border border-[#f5e1df]">
-        <Image 
-          src={activeImage} 
-          alt={product.name} 
-          fill 
-          sizes="(max-width: 768px) 50vw, 33vw" 
-          style={{ 
-            objectFit: "cover", 
-            objectPosition: objPos,
-            transformOrigin: objPos, 
-            transform: `scale(${objScale})` 
-          }} 
-          className="transition-transform duration-500 group-hover:opacity-90" 
-        />  
+
+      {/* Consistent 1:1 Square Box matching Home Page */}
+      <div className="w-full aspect-square bg-[#fdf7f7] mb-3 sm:mb-4 relative overflow-hidden rounded-lg flex items-center justify-center border border-[#f5e1df]">
+        <Image
+  src={activeImage}
+  alt={product.name}
+  fill
+  sizes="(max-width: 768px) 50vw, 33vw"
+  className="object-cover transition-transform duration-500 group-hover:scale-105"
+/>
+
       </div>
 
       {product.images && product.images.length > 1 && (
         <div className="flex gap-1.5 sm:gap-2 mb-3 sm:mb-4 overflow-x-auto pb-1 scrollbar-thin">
           {product.images.map((imgUrl, i) => (
-            <div 
-              key={i} 
+            <div
+              key={i}
               onClick={() => setActiveImage(imgUrl)}
               className={`relative w-10 h-10 sm:w-12 sm:h-12 flex-shrink-0 rounded-lg border-2 overflow-hidden bg-[#fdf7f7] cursor-pointer transition-all ${activeImage === imgUrl ? 'border-[#a35d58] scale-105 shadow-md' : 'border-transparent opacity-70 hover:opacity-100'}`}
             >
               <Image src={imgUrl} alt={`Thumb ${i}`} fill className="object-cover" />
+
             </div>
           ))}
         </div>
@@ -580,7 +884,7 @@ function AdminProductCard({ product, handleDeleteProduct, handleOpenEdit }: { pr
         </div>
         <p className="text-[10px] sm:text-xs text-[#a35d58] mt-3 font-bold uppercase tracking-widest bg-[#fceceb] inline-block px-3 py-1 rounded-full mx-auto">
           {product.images && product.images.length > 1 ? `${product.images.length} Photos` : '1 Photo'}
-        </p>
+            </p>
       </div>
     </div>
   );

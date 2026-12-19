@@ -15,7 +15,7 @@ interface ProductType {
   category?: string;
 }
 
-// 💰 Helper Function for Price formatting
+// Helper Function for Price formatting
 const formatPrice = (price: string) => {
   if (!price || price.trim() === '') return '';
   const lowerPrice = price.toLowerCase();
@@ -25,12 +25,24 @@ const formatPrice = (price: string) => {
   return `₹ ${price}`;
 };
 
+// Helper Function to parse saved image position and zoom scale (supports both cropped 1:1 and legacy positions)
+const parseImagePosition = (imgPosition?: string) => {
+  if (!imgPosition || imgPosition === 'center') {
+    return { objectPosition: 'center', scale: '1' };
+  }
+  const parts = imgPosition.split('_');
+  return {
+    objectPosition: parts[0] || 'center',
+    scale: parts[1] || '1',
+  };
+};
+
 export default function HomePage() {
   const [products, setProducts] = useState<ProductType[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(6);
 
-  // 🔍 Search & Category Filter States
+  // Search & Category Filter States
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
@@ -45,14 +57,14 @@ export default function HomePage() {
         if (Array.isArray(data)) setProducts(data);
         setIsLoading(false);
       } catch (error) {
-        console.error("Products anayla problem aala:", error);
+        console.error("Failed to fetch products:", error);
         setIsLoading(false);
       }
     };
     fetchProducts();
   }, []);
 
-  // 🔙 MOBILE BACK BUTTON FIX
+  // Mobile Back Button Fix & Background Scroll Lock
   useEffect(() => {
     const handlePopState = () => {
       if (selectedProduct) {
@@ -63,10 +75,8 @@ export default function HomePage() {
     if (selectedProduct) {
       window.history.pushState({ modalOpen: true }, '');
       window.addEventListener('popstate', handlePopState);
-      // Lock background scroll
       document.body.style.overflow = 'hidden';
     } else {
-      // Unlock background scroll when closed
       document.body.style.overflow = 'unset';
     }
 
@@ -95,7 +105,7 @@ export default function HomePage() {
 
   const currentImage = imagesList[currentImageIndex] || "/logo.jpg.jpeg";
 
-  // TOUCH SWIPE LOGIC FOR MOBILE
+  // Touch Swipe Logic for Mobile
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const [touchEnd, setTouchEnd] = useState<number | null>(null);
 
@@ -124,7 +134,7 @@ export default function HomePage() {
     }
   };
 
-  // 🧠 SMART FILTERING LOGIC 
+  // Smart Filtering Logic
   const categories = ["All", "Clips & Bows", "Toran & Festive", "Flowers & Gifts"];
 
   const checkCategoryMatch = (product: ProductType, cat: string, search: string) => {
@@ -155,7 +165,7 @@ export default function HomePage() {
   return (
     <div className="overflow-hidden w-full relative selection:bg-[#fceceb] selection:text-[#a35d58]">
       
-      {/* 🌟 HERO SECTION */}
+      {/* HERO SECTION */}
       <section className="relative flex flex-col items-center justify-center min-h-screen w-full px-4 text-center bg-[#fdf7f7] overflow-hidden">
         
         <div className="absolute inset-0 z-0">
@@ -164,10 +174,8 @@ export default function HomePage() {
             alt="Handmade Crochet Background"
             fill
             priority
-            // Made it significantly darker using brightness-50 and contrast-125
             className="object-cover object-center opacity-100 brightness-100 contrast-125 grayscale-[10%]" 
           />
-          {/* Subtle dark tint fading to bottom color */}
           <div className="absolute inset-0 bg-black/10 bg-gradient-to-b from-transparent via-[#fdf7f7]/20 to-[#fdf7f7]"></div>
         </div>
 
@@ -210,7 +218,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 🛍️ PRODUCTS SECTION WITH LIVE FILTER & DYNAMIC COUNTS IN BUTTONS */}
+      {/* PRODUCTS SECTION */}
       <section id="products" className="py-24 px-4 sm:px-6 md:px-12 w-full bg-white relative z-20">
         <div className="w-full max-w-7xl mx-auto">
           
@@ -218,7 +226,7 @@ export default function HomePage() {
             <h2 className="text-4xl md:text-5xl font-serif text-[#4a2c2a] mb-4">Our Signature Collection</h2>
             <div className="w-16 h-[1.5px] bg-[#a35d58] mx-auto mb-10 transition-all duration-500 hover:w-28"></div>
 
-            {/* 🔍 SEARCH BAR & FILTERS WITH INLINE COUNTS */}
+            {/* Search Bar & Filters */}
             <div className="w-full max-w-2xl mx-auto flex flex-col gap-5 mt-2">
               
               <div className="relative w-full max-w-sm mx-auto">
@@ -263,12 +271,12 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* SKELETON LOADING */}
+          {/* Skeleton Loading */}
           {isLoading ? (
             <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-8 lg:gap-12 w-full mt-8">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div key={n} className="bg-white p-3 sm:p-5 border border-[#f5e1df] flex flex-col animate-pulse rounded-xl">
-                  <div className="w-full h-44 sm:h-80 bg-[#fceceb]/40 mb-4 sm:mb-8 rounded-lg"></div>
+                  <div className="w-full aspect-square bg-[#fceceb]/40 mb-4 sm:mb-8 rounded-lg"></div>
                   <div className="h-6 bg-[#fceceb]/50 rounded w-3/4 mx-auto mb-3"></div>
                   <div className="h-4 bg-[#fceceb]/40 rounded w-5/6 mx-auto mb-6"></div>
                   <div className="h-10 bg-[#fceceb]/40 rounded-full w-full mt-auto"></div>
@@ -289,58 +297,74 @@ export default function HomePage() {
           ) : (
             <div className="flex flex-col items-center w-full mt-10">
               <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-8 lg:gap-12 w-full">
-                {filteredProducts.slice(0, visibleCount).map((product) => (
-                  <div key={product._id} className="group bg-white rounded-xl p-3 sm:p-5 shadow-sm hover:shadow-xl transition-all duration-500 border border-[#f5e1df] flex flex-col hover:-translate-y-1.5">
+                {filteredProducts.slice(0, visibleCount).map((product) => {
+                  const { objectPosition, scale } = parseImagePosition(product.imgPosition);
+                  return (
+                    <div key={product._id} className="group bg-white rounded-xl p-3 sm:p-5 shadow-sm hover:shadow-xl transition-all duration-500 border border-[#f5e1df] flex flex-col hover:-translate-y-1.5">
 
-                    <div
-                      onClick={() => openProductDetails(product)}
-                      className="w-full h-44 sm:h-80 bg-[#fdf7f7] mb-3 sm:mb-5 relative overflow-hidden rounded-lg flex items-center justify-center group-hover:bg-[#fceceb] transition-all duration-500 cursor-pointer"
-                    >
-                      <Image src={product.image || "/logo.jpg.jpeg"} alt={product.name} fill sizes="(max-width: 768px) 50vw, 33vw" style={{ objectFit: "cover", objectPosition: product.imgPosition || "center" }} className="transition-transform duration-700 ease-out group-hover:scale-105" />
+                      {/* Consistent 1:1 Square Box across Mobile & Desktop */}
+                      <div
+                        onClick={() => openProductDetails(product)}
+                        className="w-full aspect-square bg-[#fdf7f7] mb-3 sm:mb-5 relative overflow-hidden rounded-lg flex items-center justify-center group-hover:bg-[#fceceb] transition-all duration-500 cursor-pointer"
+                      >
+                        <Image
+                          src={product.image || "/logo.jpg.jpeg"}
+                          alt={product.name}
+                          fill
+                          sizes="(max-width: 768px) 50vw, 33vw"
+                          style={{
+                            objectFit: "cover",
+                            objectPosition: objectPosition,
+                            transformOrigin: objectPosition,
+                            transform: `scale(${scale})`,
+                          }}
+                          className="transition-transform duration-700 ease-out"
+                        />
 
-                      {/* 🏷️ CHHOTA TRANSPARENT WATERMARK LOGO ON PRODUCT CARD (TOP-LEFT) */}
-                      <div className="absolute top-2 left-2 sm:top-3 sm:left-3 w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden border border-white/60 shadow-sm opacity-80 backdrop-blur-md pointer-events-none z-10">
-                        <Image src="/logo.jpg.jpeg" alt="UP's Creation Logo" fill className="object-cover" />
-                      </div>
-
-                      {/* Multiple Images Count Badge */}
-                      {product.images && product.images.length > 1 && (
-                        <div className="absolute top-2 right-2 sm:top-3 sm:right-3 bg-white/90 backdrop-blur-md text-[10px] sm:text-xs font-bold text-[#4a2c2a] px-2 py-0.5 sm:py-1 rounded-full flex gap-1 items-center shadow-sm z-10">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                          {product.images.length}
+                        {/* Watermark Logo */}
+                        <div className="absolute top-2 left-2 sm:top-3 sm:left-3 w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden border border-white/60 shadow-sm opacity-80 backdrop-blur-md pointer-events-none z-10">
+                          <Image src="/logo.jpg.jpeg" alt="UP's Creation Logo" fill className="object-cover" />
                         </div>
-                      )}
-                    </div>
 
-                    <div className="text-center flex-grow flex flex-col justify-between">
-                      <div>
-                        <h3 className="text-lg sm:text-[22px] font-serif text-[#4a2c2a] mb-2 line-clamp-1 group-hover:text-[#a35d58] transition-colors">{product.name}</h3>
-                        <p className="text-[#6b4441] text-xs sm:text-sm font-light leading-relaxed mb-4 px-1 sm:px-4 mx-auto line-clamp-2">{product.desc}</p>
-                      </div>
-                      
-                      {/* 💰 ELEGANT PRICE & BUTTON LAYOUT */}
-                      <div className="w-full mt-auto">
-                        <div className="w-[85%] h-[1px] bg-[#f5e1df] mx-auto mb-3 sm:mb-4"></div>
-                        
-                        {product.price && product.price.trim() !== '' && (
-                          <p className="text-[14px] sm:text-[16px] font-serif text-[#6b4441] mb-3 sm:mb-4 tracking-wide">
-                            {formatPrice(product.price)}
-                          </p>
+                        {/* Multiple Images Count Badge */}
+                        {product.images && product.images.length > 1 && (
+                          <div className="absolute top-2 right-2 sm:top-3 sm:right-3 bg-white/90 backdrop-blur-md text-[10px] sm:text-xs font-bold text-[#4a2c2a] px-2 py-0.5 sm:py-1 rounded-full flex gap-1 items-center shadow-sm z-10">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                            {product.images.length}
+                          </div>
                         )}
+                      </div>
+
+                      <div className="text-center flex-grow flex flex-col justify-between">
+                        <div>
+                          <h3 className="text-lg sm:text-[22px] font-serif text-[#4a2c2a] mb-2 line-clamp-1 group-hover:text-[#a35d58] transition-colors">{product.name}</h3>
+                          <p className="text-[#6b4441] text-xs sm:text-sm font-light leading-relaxed mb-4 px-1 sm:px-4 mx-auto line-clamp-2">{product.desc}</p>
+                        </div>
                         
-                        <button
-                          onClick={() => openProductDetails(product)}
-                          className="w-full py-2.5 sm:py-3 bg-transparent text-[#4a2c2a] text-[11px] sm:text-[12px] tracking-[0.15em] uppercase rounded-full border border-[#4a2c2a] hover:bg-[#4a2c2a] hover:text-white transition-all duration-300 shadow-sm"
-                        >
-                          View Details
-                        </button>
+                        {/* Price & Button Layout */}
+                        <div className="w-full mt-auto">
+                          <div className="w-[85%] h-[1px] bg-[#f5e1df] mx-auto mb-3 sm:mb-4"></div>
+                          
+                          {product.price && product.price.trim() !== '' && (
+                            <p className="text-[14px] sm:text-[16px] font-serif text-[#6b4441] mb-3 sm:mb-4 tracking-wide">
+                              {formatPrice(product.price)}
+                            </p>
+                          )}
+                          
+                          <button
+                            onClick={() => openProductDetails(product)}
+                            className="w-full py-2.5 sm:py-3 bg-transparent text-[#4a2c2a] text-[11px] sm:text-[12px] tracking-[0.15em] uppercase rounded-full border border-[#4a2c2a] hover:bg-[#4a2c2a] hover:text-white transition-all duration-300 shadow-sm"
+                          >
+                            View Details
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              {/* ➕ DYNAMIC SHOW MORE BUTTON WITH EXACT REMAINING COUNT */}
+              {/* Dynamic Show More Button */}
               {visibleCount < filteredProducts.length && (
                 <button onClick={handleShowMore} className="mt-16 px-10 py-3.5 bg-transparent text-[#a35d58] border-2 border-[#a35d58] text-[11px] sm:text-sm tracking-widest uppercase rounded-full font-bold hover:bg-[#a35d58] hover:text-white transition-all duration-300 shadow-sm hover:shadow-lg flex items-center justify-center gap-2">
                   Show More ({filteredProducts.length - visibleCount})
@@ -351,7 +375,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* POPUP MODAL WITH WATERMARK LOGO & REFINED PRICE */}
+      {/* POPUP MODAL */}
       {selectedProduct && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-2 sm:p-6 md:p-10 transition-opacity duration-300">
           <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col md:flex-row relative shadow-2xl overflow-y-auto md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
@@ -375,14 +399,30 @@ export default function HomePage() {
                   className="flex h-full transition-transform duration-500 ease-out"
                   style={{ transform: `translateX(-${currentImageIndex * 100}%)` }}
                 >
-                  {imagesList.map((img, idx) => (
-                    <div key={idx} className="w-full h-full flex-shrink-0 relative">
-                      <Image src={img} alt={`Slide ${idx}`} fill className="object-cover" />
-                    </div>
-                  ))}
+                  {imagesList.map((img, idx) => {
+                    const { objectPosition, scale } = idx === 0
+                      ? parseImagePosition(selectedProduct.imgPosition)
+                      : { objectPosition: 'center', scale: '1' };
+
+                    return (
+                      <div key={idx} className="w-full h-full flex-shrink-0 relative overflow-hidden">
+                        <Image
+                          src={img}
+                          alt={`Slide ${idx}`}
+                          fill
+                          style={{
+                            objectFit: "cover",
+                            objectPosition: objectPosition,
+                            transformOrigin: objectPosition,
+                            transform: `scale(${scale})`,
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
 
-                {/* 🏷️ WATERMARK LOGO ON MODAL MAIN IMAGE (TOP-LEFT) */}
+                {/* Watermark Logo */}
                 <div className="absolute top-3 left-3 w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden border border-white/60 shadow-sm opacity-80 backdrop-blur-md pointer-events-none z-10">
                   <Image src="/logo.jpg.jpeg" alt="UP's Creation Logo" fill className="object-cover" />
                 </div>
@@ -410,10 +450,9 @@ export default function HomePage() {
             {/* Right Details */}
             <div className="w-full md:w-1/2 p-5 sm:p-8 md:p-12 flex flex-col bg-white overflow-y-auto max-h-[92vh]">
               <div className="mb-4">
-                <p className="text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-[#a35d58] mb-1 sm:mb-2">UP's Creation</p>
+                <p className="text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-[#a35d58] mb-1 sm:mb-2">UP&apos;s Creation</p>
                 <h2 className="text-2xl sm:text-4xl md:text-5xl font-serif text-[#4a2c2a] mb-2 sm:mb-3 leading-tight">{selectedProduct.name}</h2>
                 
-                {/* 💰 MODAL ELEGANT PRICE */}
                 {selectedProduct.price && selectedProduct.price.trim() !== '' && (
                   <p className="text-xl sm:text-2xl font-serif text-[#6b4441] mb-5 tracking-wide">
                     {formatPrice(selectedProduct.price)}
@@ -437,7 +476,7 @@ export default function HomePage() {
   );
 }
 
-// 💬 WhatsApp Enquiry Section
+// WhatsApp Enquiry Section
 function WhatsAppEnquirySection({ product, currentImage }: { product: ProductType, currentImage: string }) {
   const [customMsg, setCustomMsg] = useState("");
   const hasValidPrice = Boolean(product.price && product.price.trim() !== "" && product.price.trim() !== " ");
@@ -453,7 +492,6 @@ function WhatsAppEnquirySection({ product, currentImage }: { product: ProductTyp
     let message = `Hello UP's Creation, I want to enquire about this product:\n\n`;
     message += `*Product:* ${product.name}\n`;
     if (hasValidPrice && includePrice) {
-      // 💰 Send formatted price on WhatsApp
       message += `*Price:* ${formatPrice(product.price)}\n`;
     }
     message += `*Photo Link:* ${currentImage}\n`;
