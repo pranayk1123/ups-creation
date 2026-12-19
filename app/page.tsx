@@ -832,8 +832,9 @@ export default function HomePage() {
 
       {/* POPUP MODAL */}
       {selectedProduct && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-2 sm:p-6 md:p-10 transition-opacity duration-300">
-          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] block md:flex md:flex-row relative shadow-2xl overflow-y-auto md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/60 backdrop-blur-md p-2 sm:p-6 md:p-10 md:flex md:items-center md:justify-center transition-opacity duration-300">
+          <div className="bg-white rounded-2xl w-full max-w-5xl mx-auto my-2 md:my-0 md:max-h-[92vh] block md:flex md:flex-row relative shadow-2xl md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
+
 
 
             {/* Top-Right Modal Controls: Share + Wishlist + Close */}
