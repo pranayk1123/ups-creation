@@ -105,7 +105,7 @@ export default function Navbar() {
             </Link>
             <div className="w-full h-[1px] bg-[#f5e1df] my-1 md:hidden"></div>
             <Link 
-              href="/admin" 
+              href="/ups-panel" 
               onClick={() => setIsMenuOpen(false)} 
               className="px-5 py-3 text-sm font-bold text-[#4a2c2a] hover:bg-[#fceceb] hover:text-[#a35d58] transition-colors flex items-center justify-between"
             >
