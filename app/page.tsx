@@ -67,9 +67,8 @@ function ScrollReveal({ children, delay = 0 }: { children: React.ReactNode; dela
     <div
       ref={ref}
       style={{ transitionDelay: `${delay}ms` }}
-      className={`transition-all duration-700 ease-out transform ${
-        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
-      }`}
+      className={`transition-all duration-700 ease-out transform ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
+        }`}
     >
       {children}
     </div>
@@ -374,17 +373,17 @@ export default function HomePage() {
 
   return (
     <div className="overflow-hidden w-full relative selection:bg-[#fceceb] selection:text-[#a35d58]">
-      
+
       {/* HERO SECTION */}
       <section className="relative flex flex-col items-center justify-center min-h-screen w-full px-4 text-center bg-[#fdf7f7] overflow-hidden">
-        
+
         <div className="absolute inset-0 z-0">
           <Image
             src="/hero-bg.jpg"
             alt="Handmade Crochet Background"
             fill
             priority
-            className="object-cover object-center opacity-100 brightness-100 contrast-125 grayscale-[10%]" 
+            className="object-cover object-center opacity-100 brightness-100 contrast-125 grayscale-[10%]"
           />
           <div className="absolute inset-0 bg-black/10 bg-gradient-to-b from-transparent via-[#fdf7f7]/20 to-[#fdf7f7]"></div>
         </div>
@@ -431,14 +430,14 @@ export default function HomePage() {
       {/* PRODUCTS SECTION */}
       <section id="products" className="py-24 px-4 sm:px-6 md:px-12 w-full bg-white relative z-20">
         <div className="w-full max-w-7xl mx-auto">
-          
+
           <div className="text-center mb-16 w-full flex flex-col items-center">
             <h2 className="text-4xl md:text-5xl font-serif text-[#4a2c2a] mb-4">Our Signature Collection</h2>
             <div className="w-16 h-[1.5px] bg-[#a35d58] mx-auto mb-10 transition-all duration-500 hover:w-28"></div>
 
             {/* Search Bar & Filters */}
             <div className="w-full max-w-2xl mx-auto flex flex-col gap-5 mt-2">
-              
+
               <div className="relative w-full max-w-sm mx-auto">
                 <input
                   type="text"
@@ -467,11 +466,10 @@ export default function HomePage() {
                         setActiveCategory(cat);
                         setVisibleCount(6);
                       }}
-                      className={`px-4 py-1.5 rounded-full text-[10px] sm:text-[11px] tracking-widest uppercase transition-all duration-300 ${
-                        activeCategory === cat
-                          ? "bg-[#4a2c2a] text-white font-bold shadow-md"
-                          : "bg-transparent text-[#6b4441] border border-[#eed6d3] hover:border-[#a35d58] hover:text-[#4a2c2a]"
-                      }`}
+                      className={`px-4 py-1.5 rounded-full text-[10px] sm:text-[11px] tracking-widest uppercase transition-all duration-300 ${activeCategory === cat
+                        ? "bg-[#4a2c2a] text-white font-bold shadow-md"
+                        : "bg-transparent text-[#6b4441] border border-[#eed6d3] hover:border-[#a35d58] hover:text-[#4a2c2a]"
+                        }`}
                     >
                       {cat} <span className={activeCategory === cat ? "opacity-80 ml-0.5" : "opacity-60 ml-0.5"}>({count})</span>
                     </button>
@@ -497,8 +495,8 @@ export default function HomePage() {
             <div className="text-center text-[#6b4441] my-20 italic p-10 bg-[#fdf7f7] rounded-xl border border-[#eed6d3] max-w-lg mx-auto shadow-sm">
               <span className="text-3xl block mb-3">🧶</span>
               <p>No products found for your search.</p>
-              <button 
-                onClick={() => {setSearchQuery(""); setActiveCategory("All");}} 
+              <button
+                onClick={() => { setSearchQuery(""); setActiveCategory("All"); }}
                 className="mt-4 text-[#a35d58] underline text-sm font-bold uppercase tracking-widest hover:text-[#4a2c2a]"
               >
                 Clear Filters
@@ -552,11 +550,10 @@ export default function HomePage() {
                             type="button"
                             onClick={(e) => toggleWishlist(product._id, e)}
                             aria-label={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
-                            className={`absolute bottom-2 right-2 sm:bottom-3 sm:right-3 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center backdrop-blur-md shadow-sm transition-all duration-300 z-10 ${
-                              isWishlisted
-                                ? 'bg-[#a35d58] text-white scale-110'
-                                : 'bg-white/90 text-[#4a2c2a] hover:bg-[#fceceb] hover:text-[#a35d58]'
-                            }`}
+                            className={`absolute bottom-2 right-2 sm:bottom-3 sm:right-3 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center backdrop-blur-md shadow-sm transition-all duration-300 z-10 ${isWishlisted
+                              ? 'bg-[#a35d58] text-white scale-110'
+                              : 'bg-white/90 text-[#4a2c2a] hover:bg-[#fceceb] hover:text-[#a35d58]'
+                              }`}
                           >
                             <svg
                               xmlns="http://www.w3.org/2000/svg"
@@ -579,17 +576,17 @@ export default function HomePage() {
                             <h3 className="text-lg sm:text-[22px] font-serif text-[#4a2c2a] mb-2 line-clamp-1 group-hover:text-[#a35d58] transition-colors">{product.name}</h3>
                             <p className="text-[#6b4441] text-xs sm:text-sm font-light leading-relaxed mb-4 px-1 sm:px-4 mx-auto line-clamp-2">{product.desc}</p>
                           </div>
-                          
+
                           {/* Price & Button Layout */}
                           <div className="w-full mt-auto">
                             <div className="w-[85%] h-[1px] bg-[#f5e1df] mx-auto mb-3 sm:mb-4"></div>
-                            
+
                             {product.price && product.price.trim() !== '' && (
                               <p className="text-[14px] sm:text-[16px] font-serif text-[#6b4441] mb-3 sm:mb-4 tracking-wide">
                                 {formatPrice(product.price)}
                               </p>
                             )}
-                            
+
                             <button
                               onClick={() => openProductDetails(product)}
                               className="w-full py-2.5 sm:py-3 bg-transparent text-[#4a2c2a] text-[11px] sm:text-[12px] tracking-[0.15em] uppercase rounded-full border border-[#4a2c2a] hover:bg-[#4a2c2a] hover:text-white transition-all duration-300 shadow-sm"
@@ -836,7 +833,8 @@ export default function HomePage() {
       {/* POPUP MODAL */}
       {selectedProduct && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-2 sm:p-6 md:p-10 transition-opacity duration-300">
-          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col md:flex-row relative shadow-2xl overflow-y-auto md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
+          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] block md:flex md:flex-row relative shadow-2xl overflow-y-auto md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
+
 
             {/* Top-Right Modal Controls: Share + Wishlist + Close */}
             <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-50 flex items-center gap-2">
@@ -858,11 +856,10 @@ export default function HomePage() {
               <button
                 onClick={() => toggleWishlist(selectedProduct._id)}
                 title="Save to Wishlist"
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all duration-300 shadow-md border ${
-                  wishlistIds.includes(selectedProduct._id)
-                    ? 'bg-[#a35d58] text-white border-[#a35d58]'
-                    : 'bg-white/90 text-[#4a2c2a] border-[#f5e1df] hover:bg-[#fceceb]'
-                }`}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all duration-300 shadow-md border ${wishlistIds.includes(selectedProduct._id)
+                  ? 'bg-[#a35d58] text-white border-[#a35d58]'
+                  : 'bg-white/90 text-[#4a2c2a] border-[#f5e1df] hover:bg-[#fceceb]'
+                  }`}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={wishlistIds.includes(selectedProduct._id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
                   <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
@@ -938,11 +935,13 @@ export default function HomePage() {
             </div>
 
             {/* Right Details */}
-            <div className="w-full md:w-1/2 p-5 sm:p-8 md:p-12 flex flex-col bg-white overflow-y-auto max-h-[92vh]">
+            <div className="w-full md:w-1/2 p-5 sm:p-8 md:p-12 flex flex-col bg-white md:overflow-y-auto md:max-h-[92vh]">
+
+
               <div className="mb-4 pt-6 md:pt-0">
                 <p className="text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-[#a35d58] mb-1 sm:mb-2">UP&apos;s Creation</p>
                 <h2 className="text-2xl sm:text-4xl md:text-5xl font-serif text-[#4a2c2a] mb-2 sm:mb-3 leading-tight">{selectedProduct.name}</h2>
-                
+
                 {selectedProduct.price && selectedProduct.price.trim() !== '' && (
                   <p className="text-xl sm:text-2xl font-serif text-[#6b4441] mb-5 tracking-wide">
                     {formatPrice(selectedProduct.price)}
