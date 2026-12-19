@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 
 interface ProductType {
   _id: string;
@@ -25,7 +25,7 @@ const formatPrice = (price: string) => {
   return `₹ ${price}`;
 };
 
-// Helper Function to parse saved image position and zoom scale
+// Helper Function to parse saved image position and zoom scale (supports both cropped 1:1 and legacy positions)
 const parseImagePosition = (imgPosition?: string) => {
   if (!imgPosition || imgPosition === 'center') {
     return { objectPosition: 'center', scale: '1' };
@@ -37,42 +37,6 @@ const parseImagePosition = (imgPosition?: string) => {
   };
 };
 
-// Smooth Scroll Fade-In Wrapper (Zero dependencies)
-function ScrollReveal({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true);
-          observer.unobserve(el);
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div
-      ref={ref}
-      style={{ transitionDelay: `${delay}ms` }}
-      className={`transition-all duration-700 ease-out transform ${
-        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
-      }`}
-    >
-      {children}
-    </div>
-  );
-}
-
 export default function HomePage() {
   const [products, setProducts] = useState<ProductType[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -82,46 +46,15 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
-  // Modal & Share States
   const [selectedProduct, setSelectedProduct] = useState<ProductType | null>(null);
   const [currentImageIndex, setCurrentImageIndex] = useState<number>(0);
-  const [copiedLink, setCopiedLink] = useState(false);
 
-  // Wishlist (WhatsApp Cart) States
-  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
-  const [isWishlistOpen, setIsWishlistOpen] = useState(false);
-
-  // Load saved wishlist from localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('ups_wishlist');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setWishlistIds(parsed);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  // Fetch products & auto-open shared product if ?product=<id> is in URL
   useEffect(() => {
     const fetchProducts = async () => {
       try {
         const res = await fetch('/api/products');
         const data = await res.json();
-        if (Array.isArray(data)) {
-          setProducts(data);
-          const params = new URLSearchParams(window.location.search);
-          const sharedId = params.get('product');
-          if (sharedId) {
-            const found = data.find((p: ProductType) => p._id === sharedId);
-            if (found) {
-              setSelectedProduct(found);
-              setCurrentImageIndex(0);
-            }
-          }
-        }
+        if (Array.isArray(data)) setProducts(data);
         setIsLoading(false);
       } catch (error) {
         console.error("Failed to fetch products:", error);
@@ -136,12 +69,11 @@ export default function HomePage() {
     const handlePopState = () => {
       if (selectedProduct) {
         setSelectedProduct(null);
-      } else if (isWishlistOpen) {
-        setIsWishlistOpen(false);
       }
     };
 
-    if (selectedProduct || isWishlistOpen) {
+    if (selectedProduct) {
+      window.history.pushState({ modalOpen: true }, '');
       window.addEventListener('popstate', handlePopState);
       document.body.style.overflow = 'hidden';
     } else {
@@ -152,91 +84,19 @@ export default function HomePage() {
       window.removeEventListener('popstate', handlePopState);
       document.body.style.overflow = 'unset';
     };
-  }, [selectedProduct, isWishlistOpen]);
-
-  const toggleWishlist = (productId: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setWishlistIds((prev) => {
-      const updated = prev.includes(productId)
-        ? prev.filter((id) => id !== productId)
-        : [...prev, productId];
-      try {
-        localStorage.setItem('ups_wishlist', JSON.stringify(updated));
-      } catch {
-        // ignore storage errors
-      }
-      return updated;
-    });
-  };
-
-  const wishlistProducts = products.filter((p) => wishlistIds.includes(p._id));
+  }, [selectedProduct]);
 
   const handleShowMore = () => {
-    setVisibleCount((prevCount) => prevCount + 6);
+    setVisibleCount(prevCount => prevCount + 6);
   };
 
   const openProductDetails = (product: ProductType) => {
     setSelectedProduct(product);
     setCurrentImageIndex(0);
-    setCopiedLink(false);
-    const url = `${window.location.pathname}?product=${product._id}`;
-    window.history.pushState({ modalOpen: true }, '', url);
   };
 
   const closeProductDetails = () => {
     setSelectedProduct(null);
-    setCopiedLink(false);
-    if (window.location.search.includes('product=')) {
-      window.history.replaceState({}, '', window.location.pathname);
-    }
-  };
-
-  const handleShareProduct = async (product: ProductType) => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}?product=${product._id}`;
-    const shareData = {
-      title: `${product.name} | UP's Creation`,
-      text: `Check out this handmade crochet piece from UP's Creation: ${product.name}`,
-      url: shareUrl,
-    };
-
-    if (navigator.share) {
-      try {
-        await navigator.share(shareData);
-        return;
-      } catch {
-        // User cancelled or share failed; fall back to clipboard
-      }
-    }
-
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
-    } catch {
-      prompt("Copy this product link:", shareUrl);
-    }
-  };
-
-  const handleWishlistWhatsAppSend = () => {
-    if (wishlistProducts.length === 0) return;
-    const phoneNumber = "919594790996";
-
-    let message = `Hello UP's Creation, I want to enquire about these ${wishlistProducts.length} saved items:\n\n`;
-    wishlistProducts.forEach((item, index) => {
-      const priceText = item.price && item.price.trim() !== '' ? ` (${formatPrice(item.price)})` : '';
-      const productLink = `${window.location.origin}${window.location.pathname}?product=${item._id}`;
-      message += `${index + 1}. *${item.name}*${priceText}\n   Link: ${productLink}\n`;
-    });
-    message += `\nPlease share availability and details!`;
-
-    const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, '_blank');
-  };
-
-  const handleFloatingCustomOrder = () => {
-    const phoneNumber = "919594790996";
-    const message = "Hello UP's Creation! I would like to enquire about a customized handmade crochet order.";
-    window.open(`https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`, '_blank');
   };
 
   const imagesList = selectedProduct
@@ -437,99 +297,69 @@ export default function HomePage() {
           ) : (
             <div className="flex flex-col items-center w-full mt-10">
               <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-8 lg:gap-12 w-full">
-                {filteredProducts.slice(0, visibleCount).map((product, index) => {
+                {filteredProducts.slice(0, visibleCount).map((product) => {
                   const { objectPosition, scale } = parseImagePosition(product.imgPosition);
-                  const isWishlisted = wishlistIds.includes(product._id);
-
                   return (
-                    <ScrollReveal key={product._id} delay={(index % 3) * 80}>
-                      <div className="group bg-white rounded-xl p-3 sm:p-5 shadow-sm hover:shadow-xl transition-all duration-500 border border-[#f5e1df] flex flex-col hover:-translate-y-1.5 h-full">
+                    <div key={product._id} className="group bg-white rounded-xl p-3 sm:p-5 shadow-sm hover:shadow-xl transition-all duration-500 border border-[#f5e1df] flex flex-col hover:-translate-y-1.5">
 
-                        {/* Consistent 1:1 Square Box across Mobile & Desktop */}
-                        <div
-                          onClick={() => openProductDetails(product)}
-                          className="w-full aspect-square bg-[#fdf7f7] mb-3 sm:mb-5 relative overflow-hidden rounded-lg flex items-center justify-center group-hover:bg-[#fceceb] transition-all duration-500 cursor-pointer"
-                        >
-                          <Image
-                            src={product.image || "/logo.jpg.jpeg"}
-                            alt={product.name}
-                            fill
-                            sizes="(max-width: 768px) 50vw, 33vw"
-                            style={{
-                              objectFit: "cover",
-                              objectPosition: objectPosition,
-                              transformOrigin: objectPosition,
-                              transform: `scale(${scale})`,
-                            }}
-                            className="transition-transform duration-700 ease-out"
-                          />
+                      {/* Consistent 1:1 Square Box across Mobile & Desktop */}
+                      <div
+                        onClick={() => openProductDetails(product)}
+                        className="w-full aspect-square bg-[#fdf7f7] mb-3 sm:mb-5 relative overflow-hidden rounded-lg flex items-center justify-center group-hover:bg-[#fceceb] transition-all duration-500 cursor-pointer"
+                      >
+                        <Image
+                          src={product.image || "/logo.jpg.jpeg"}
+                          alt={product.name}
+                          fill
+                          sizes="(max-width: 768px) 50vw, 33vw"
+                          style={{
+                            objectFit: "cover",
+                            objectPosition: objectPosition,
+                            transformOrigin: objectPosition,
+                            transform: `scale(${scale})`,
+                          }}
+                          className="transition-transform duration-700 ease-out"
+                        />
 
-                          {/* Watermark Logo */}
-                          <div className="absolute top-2 left-2 sm:top-3 sm:left-3 w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden border border-white/60 shadow-sm opacity-80 backdrop-blur-md pointer-events-none z-10">
-                            <Image src="/logo.jpg.jpeg" alt="UP's Creation Logo" fill className="object-cover" />
+                        {/* Watermark Logo */}
+                        <div className="absolute top-2 left-2 sm:top-3 sm:left-3 w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden border border-white/60 shadow-sm opacity-80 backdrop-blur-md pointer-events-none z-10">
+                          <Image src="/logo.jpg.jpeg" alt="UP's Creation Logo" fill className="object-cover" />
+                        </div>
+
+                        {/* Multiple Images Count Badge */}
+                        {product.images && product.images.length > 1 && (
+                          <div className="absolute top-2 right-2 sm:top-3 sm:right-3 bg-white/90 backdrop-blur-md text-[10px] sm:text-xs font-bold text-[#4a2c2a] px-2 py-0.5 sm:py-1 rounded-full flex gap-1 items-center shadow-sm z-10">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                            {product.images.length}
                           </div>
+                        )}
+                      </div>
 
-                          {/* Multiple Images Count Badge */}
-                          {product.images && product.images.length > 1 && (
-                            <div className="absolute top-2 right-2 sm:top-3 sm:right-3 bg-white/90 backdrop-blur-md text-[10px] sm:text-xs font-bold text-[#4a2c2a] px-2 py-0.5 sm:py-1 rounded-full flex gap-1 items-center shadow-sm z-10">
-                              <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                              {product.images.length}
-                            </div>
+                      <div className="text-center flex-grow flex flex-col justify-between">
+                        <div>
+                          <h3 className="text-lg sm:text-[22px] font-serif text-[#4a2c2a] mb-2 line-clamp-1 group-hover:text-[#a35d58] transition-colors">{product.name}</h3>
+                          <p className="text-[#6b4441] text-xs sm:text-sm font-light leading-relaxed mb-4 px-1 sm:px-4 mx-auto line-clamp-2">{product.desc}</p>
+                        </div>
+                        
+                        {/* Price & Button Layout */}
+                        <div className="w-full mt-auto">
+                          <div className="w-[85%] h-[1px] bg-[#f5e1df] mx-auto mb-3 sm:mb-4"></div>
+                          
+                          {product.price && product.price.trim() !== '' && (
+                            <p className="text-[14px] sm:text-[16px] font-serif text-[#6b4441] mb-3 sm:mb-4 tracking-wide">
+                              {formatPrice(product.price)}
+                            </p>
                           )}
-
-                          {/* Wishlist Heart Button */}
+                          
                           <button
-                            type="button"
-                            onClick={(e) => toggleWishlist(product._id, e)}
-                            aria-label={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
-                            className={`absolute bottom-2 right-2 sm:bottom-3 sm:right-3 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center backdrop-blur-md shadow-sm transition-all duration-300 z-10 ${
-                              isWishlisted
-                                ? 'bg-[#a35d58] text-white scale-110'
-                                : 'bg-white/90 text-[#4a2c2a] hover:bg-[#fceceb] hover:text-[#a35d58]'
-                            }`}
+                            onClick={() => openProductDetails(product)}
+                            className="w-full py-2.5 sm:py-3 bg-transparent text-[#4a2c2a] text-[11px] sm:text-[12px] tracking-[0.15em] uppercase rounded-full border border-[#4a2c2a] hover:bg-[#4a2c2a] hover:text-white transition-all duration-300 shadow-sm"
                           >
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              width="16"
-                              height="16"
-                              viewBox="0 0 24 24"
-                              fill={isWishlisted ? "currentColor" : "none"}
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-                            </svg>
+                            View Details
                           </button>
                         </div>
-
-                        <div className="text-center flex-grow flex flex-col justify-between">
-                          <div>
-                            <h3 className="text-lg sm:text-[22px] font-serif text-[#4a2c2a] mb-2 line-clamp-1 group-hover:text-[#a35d58] transition-colors">{product.name}</h3>
-                            <p className="text-[#6b4441] text-xs sm:text-sm font-light leading-relaxed mb-4 px-1 sm:px-4 mx-auto line-clamp-2">{product.desc}</p>
-                          </div>
-                          
-                          {/* Price & Button Layout */}
-                          <div className="w-full mt-auto">
-                            <div className="w-[85%] h-[1px] bg-[#f5e1df] mx-auto mb-3 sm:mb-4"></div>
-                            
-                            {product.price && product.price.trim() !== '' && (
-                              <p className="text-[14px] sm:text-[16px] font-serif text-[#6b4441] mb-3 sm:mb-4 tracking-wide">
-                                {formatPrice(product.price)}
-                              </p>
-                            )}
-                            
-                            <button
-                              onClick={() => openProductDetails(product)}
-                              className="w-full py-2.5 sm:py-3 bg-transparent text-[#4a2c2a] text-[11px] sm:text-[12px] tracking-[0.15em] uppercase rounded-full border border-[#4a2c2a] hover:bg-[#4a2c2a] hover:text-white transition-all duration-300 shadow-sm"
-                            >
-                              View Details
-                            </button>
-                          </div>
-                        </div>
                       </div>
-                    </ScrollReveal>
+                    </div>
                   );
                 })}
               </div>
@@ -545,156 +375,17 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* FLOATING ACTION BUTTONS (BOTTOM-RIGHT: WISHLIST CART + CUSTOM ORDER WHATSAPP) */}
-      <div className="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end gap-3">
-        {wishlistProducts.length > 0 && (
-          <button
-            onClick={() => setIsWishlistOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-[#a35d58] text-white rounded-full shadow-lg hover:bg-[#4a2c2a] hover:scale-105 transition-all duration-300 text-xs font-bold uppercase tracking-wider"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2">
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-            </svg>
-            <span>Saved ({wishlistProducts.length})</span>
-          </button>
-        )}
-
-        <button
-          onClick={handleFloatingCustomOrder}
-          title="Custom Order Enquiry on WhatsApp"
-          className="group flex items-center gap-2 px-4 py-3 bg-[#4a2c2a] text-white rounded-full shadow-xl hover:bg-[#a35d58] hover:scale-105 transition-all duration-300 border border-white/20"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
-          </svg>
-          <span className="text-[11px] font-bold uppercase tracking-widest hidden sm:inline">Custom Order</span>
-        </button>
-      </div>
-
-      {/* WISHLIST / WHATSAPP CART DRAWER MODAL */}
-      {isWishlistOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-end bg-black/50 backdrop-blur-sm transition-opacity">
-          <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl border-l border-[#f5e1df]">
-            <div className="flex items-center justify-between p-5 border-b border-[#f5e1df] bg-[#fdf7f7]">
-              <div>
-                <h3 className="text-xl font-serif text-[#4a2c2a]">Your Saved Creations</h3>
-                <p className="text-xs text-[#6b4441]">{wishlistProducts.length} item(s) selected</p>
-              </div>
-              <button
-                onClick={() => setIsWishlistOpen(false)}
-                className="w-9 h-9 rounded-full bg-white border border-[#eed6d3] text-[#4a2c2a] flex items-center justify-center hover:bg-[#a35d58] hover:text-white transition-colors"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
-              {wishlistProducts.length === 0 ? (
-                <div className="text-center text-[#6b4441] my-auto py-12">
-                  <p className="text-3xl mb-2">🧶</p>
-                  <p className="text-sm">No items saved yet.</p>
-                </div>
-              ) : (
-                wishlistProducts.map((item) => (
-                  <div
-                    key={item._id}
-                    className="flex items-center gap-3 p-3 bg-[#fdf7f7] rounded-xl border border-[#f5e1df]"
-                  >
-                    <div
-                      onClick={() => {
-                        setIsWishlistOpen(false);
-                        openProductDetails(item);
-                      }}
-                      className="relative w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 border border-[#eed6d3] cursor-pointer"
-                    >
-                      <Image src={item.image || "/logo.jpg.jpeg"} alt={item.name} fill className="object-cover" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4
-                        onClick={() => {
-                          setIsWishlistOpen(false);
-                          openProductDetails(item);
-                        }}
-                        className="text-sm font-serif text-[#4a2c2a] truncate cursor-pointer hover:text-[#a35d58]"
-                      >
-                        {item.name}
-                      </h4>
-                      {item.price && item.price.trim() !== '' && (
-                        <p className="text-xs text-[#8c4f4a] font-medium mt-0.5">{formatPrice(item.price)}</p>
-                      )}
-                    </div>
-                    <button
-                      onClick={() => toggleWishlist(item._id)}
-                      className="text-xs text-red-500 hover:text-red-700 font-bold px-2 py-1"
-                      title="Remove"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {wishlistProducts.length > 0 && (
-              <div className="p-4 border-t border-[#f5e1df] bg-[#fdf7f7]">
-                <button
-                  onClick={handleWishlistWhatsAppSend}
-                  className="w-full py-3.5 bg-[#4a2c2a] text-white text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md flex items-center justify-center gap-2 rounded-xl"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
-                  </svg>
-                  Enquire All ({wishlistProducts.length}) via WhatsApp
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* POPUP MODAL */}
       {selectedProduct && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md p-2 sm:p-6 md:p-10 transition-opacity duration-300">
           <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col md:flex-row relative shadow-2xl overflow-y-auto md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
 
-            {/* Top-Right Modal Controls: Share + Wishlist + Close */}
-            <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-50 flex items-center gap-2">
-              <button
-                onClick={() => handleShareProduct(selectedProduct)}
-                title="Share Product Link"
-                className="h-9 sm:h-10 px-3 bg-white/90 text-[#4a2c2a] rounded-full flex items-center justify-center gap-1.5 hover:bg-[#a35d58] hover:text-white transition-all duration-300 shadow-md border border-[#f5e1df] text-xs font-bold"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="18" cy="5" r="3"></circle>
-                  <circle cx="6" cy="12" r="3"></circle>
-                  <circle cx="18" cy="19" r="3"></circle>
-                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-                </svg>
-                <span>{copiedLink ? 'Copied!' : 'Share'}</span>
-              </button>
-
-              <button
-                onClick={() => toggleWishlist(selectedProduct._id)}
-                title="Save to Wishlist"
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all duration-300 shadow-md border ${
-                  wishlistIds.includes(selectedProduct._id)
-                    ? 'bg-[#a35d58] text-white border-[#a35d58]'
-                    : 'bg-white/90 text-[#4a2c2a] border-[#f5e1df] hover:bg-[#fceceb]'
-                }`}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={wishlistIds.includes(selectedProduct._id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
-                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-                </svg>
-              </button>
-
-              <button
-                onClick={closeProductDetails}
-                className="w-9 h-9 sm:w-10 sm:h-10 bg-white/90 text-[#4a2c2a] rounded-full flex items-center justify-center hover:bg-[#a35d58] hover:text-white transition-all duration-300 shadow-md border border-[#f5e1df]"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-              </button>
-            </div>
+            <button
+              onClick={closeProductDetails}
+              className="absolute top-3 right-3 sm:top-4 sm:right-4 z-50 w-9 h-9 sm:w-10 sm:h-10 bg-white/90 text-[#4a2c2a] rounded-full flex items-center justify-center hover:bg-[#a35d58] hover:text-white transition-all duration-300 shadow-md border border-[#f5e1df]"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
 
             {/* Left Gallery */}
             <div className="w-full md:w-1/2 bg-[#fdf7f7] p-4 sm:p-8 flex flex-col gap-4 flex-shrink-0">
@@ -758,7 +449,7 @@ export default function HomePage() {
 
             {/* Right Details */}
             <div className="w-full md:w-1/2 p-5 sm:p-8 md:p-12 flex flex-col bg-white overflow-y-auto max-h-[92vh]">
-              <div className="mb-4 pt-6 md:pt-0">
+              <div className="mb-4">
                 <p className="text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-[#a35d58] mb-1 sm:mb-2">UP&apos;s Creation</p>
                 <h2 className="text-2xl sm:text-4xl md:text-5xl font-serif text-[#4a2c2a] mb-2 sm:mb-3 leading-tight">{selectedProduct.name}</h2>
                 
