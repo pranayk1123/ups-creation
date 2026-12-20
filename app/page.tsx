@@ -18,6 +18,26 @@ interface ProductType {
 // Replace with your exact Instagram username (without @)
 const INSTAGRAM_USERNAME = "ups.creation";
 
+// Reusable Instagram Icon
+function InstagramIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+    </svg>
+  );
+}
+
 // Helper Function for Price formatting
 const formatPrice = (price: string) => {
   if (!price || price.trim() === '') return '';
@@ -89,6 +109,18 @@ export default function HomePage() {
   const [currentImageIndex, setCurrentImageIndex] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  // Compact Bottom Toast State
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 2800);
+  };
+
   // Wishlist States
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
@@ -97,6 +129,7 @@ export default function HomePage() {
   const [wishlistNote, setWishlistNote] = useState("");
   const [wishlistSending, setWishlistSending] = useState(false);
   const [wishlistSent, setWishlistSent] = useState(false);
+  const [wishlistInstaCopied, setWishlistInstaCopied] = useState(false);
 
   // Floating Custom Order Modal States
   const [isCustomOrderOpen, setIsCustomOrderOpen] = useState(false);
@@ -228,6 +261,7 @@ export default function HomePage() {
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
+      showToast("Product link copied");
       setTimeout(() => setCopiedLink(false), 2500);
     } catch {
       prompt("Copy this product link:", shareUrl);
@@ -264,17 +298,17 @@ export default function HomePage() {
         setWishlistContact("");
         setWishlistNote("");
       } else {
-        alert("Could not send enquiry right now. Please try again.");
+        showToast("Could not send enquiry. Try again.");
       }
     } catch (error) {
       console.error("Wishlist enquiry error:", error);
-      alert("Something went wrong. Please try again.");
+      showToast("Something went wrong. Try again.");
     } finally {
       setWishlistSending(false);
     }
   };
 
-  // Copy saved items list & open Instagram DM
+  // Silent Copy saved items list + Button Animation + Compact Toast + Open Instagram DM
   const handleWishlistInstagramDM = async () => {
     if (wishlistProducts.length === 0) return;
 
@@ -287,12 +321,20 @@ export default function HomePage() {
 
     try {
       await navigator.clipboard.writeText(msg.trim());
-      alert("Saved items list copied! Just paste it in Instagram DM.");
     } catch {
-      prompt("Copy this list & paste in Instagram DM:", msg.trim());
+      // Fallback ignored for silent UX
     }
 
-    window.open(`https://ig.me/m/${INSTAGRAM_USERNAME}`, '_blank', 'noopener,noreferrer');
+    setWishlistInstaCopied(true);
+    showToast("List copied — paste in Instagram DM");
+
+    setTimeout(() => {
+      window.open(`https://ig.me/m/${INSTAGRAM_USERNAME}`, '_blank', 'noopener,noreferrer');
+    }, 800);
+
+    setTimeout(() => {
+      setWishlistInstaCopied(false);
+    }, 2500);
   };
 
   // Submit Custom Order Enquiry to Admin Dashboard (/api/enquiries)
@@ -319,11 +361,11 @@ export default function HomePage() {
         setCustomContact("");
         setCustomDetails("");
       } else {
-        alert("Could not send custom order enquiry. Please try again.");
+        showToast("Could not send enquiry. Try again.");
       }
     } catch (error) {
       console.error("Custom order error:", error);
-      alert("Something went wrong. Please try again.");
+      showToast("Something went wrong. Try again.");
     } finally {
       setCustomSending(false);
     }
@@ -730,9 +772,10 @@ export default function HomePage() {
                   href={`https://ig.me/m/${INSTAGRAM_USERNAME}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full py-2.5 text-center border border-[#eed6d3] text-[#4a2c2a] text-xs font-bold uppercase tracking-widest rounded-lg hover:bg-[#fceceb] transition-all"
+                  className="w-full py-2.5 text-center border border-[#eed6d3] text-[#4a2c2a] text-xs font-bold uppercase tracking-widest rounded-lg hover:bg-[#fceceb] transition-all flex items-center justify-center gap-2"
                 >
-                  Or DM us on Instagram
+                  <InstagramIcon className="w-4 h-4" />
+                  <span>Or DM us on Instagram</span>
                 </a>
               </form>
             )}
@@ -847,9 +890,20 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={handleWishlistInstagramDM}
-                      className="w-full py-2.5 text-center bg-white border border-[#eed6d3] text-[#4a2c2a] text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-[#fceceb] transition-all"
+                      className={`w-full py-2.5 text-center border text-xs font-bold uppercase tracking-widest rounded-xl transition-all duration-300 flex items-center justify-center gap-2 ${
+                        wishlistInstaCopied
+                          ? 'bg-[#a35d58] text-white border-[#a35d58] shadow-md'
+                          : 'bg-white border-[#eed6d3] text-[#4a2c2a] hover:bg-[#fceceb]'
+                      }`}
                     >
-                      Copy List &amp; DM on Instagram
+                      {wishlistInstaCopied ? (
+                        <span>✓ Copied! Opening Instagram...</span>
+                      ) : (
+                        <>
+                          <InstagramIcon className="w-4 h-4" />
+                          <span>Instagram DM</span>
+                        </>
+                      )}
                     </button>
 
                   </form>
@@ -908,7 +962,6 @@ export default function HomePage() {
                 </button>
               </div>
             </div>
-
 
             {/* Left Gallery */}
             <div className="w-full md:w-1/2 bg-[#fdf7f7] p-4 sm:p-8 flex flex-col gap-4 flex-shrink-0">
@@ -973,7 +1026,6 @@ export default function HomePage() {
             {/* Right Details */}
             <div className="w-full md:w-1/2 p-5 sm:p-8 md:p-12 flex flex-col bg-white md:overflow-y-auto md:max-h-[92vh]">
 
-
               <div className="mb-4 pt-0 md:pt-0">
                 <p className="text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-[#a35d58] mb-1 sm:mb-2">UP&apos;s Creation</p>
                 <h2 className="text-2xl sm:text-4xl md:text-5xl font-serif text-[#4a2c2a] mb-2 sm:mb-3 leading-tight">{selectedProduct.name}</h2>
@@ -990,9 +1042,23 @@ export default function HomePage() {
                 <p className="text-[#6b4441] leading-relaxed mb-4 whitespace-pre-wrap font-light text-xs sm:text-sm">{selectedProduct.desc}</p>
               </div>
 
-              <DirectEnquirySection product={selectedProduct} currentImage={currentImage} />
+              <DirectEnquirySection
+                product={selectedProduct}
+                currentImage={currentImage}
+                onShowToast={showToast}
+              />
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* COMPACT BOTTOM TOAST NOTIFICATION */}
+      {toastMessage && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[150] pointer-events-none">
+          <div className="bg-[#4a2c2a] text-white text-[11px] font-medium px-3.5 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap border border-white/15 animate-in fade-in slide-in-from-bottom-3 duration-200">
+            <span className="text-[#f5c2be] font-bold">✓</span>
+            <span>{toastMessage}</span>
           </div>
         </div>
       )}
@@ -1002,25 +1068,35 @@ export default function HomePage() {
 }
 
 // Private Direct Website Enquiry Form + Instagram DM Option (Clean Toggle View)
-function DirectEnquirySection({ product, currentImage }: { product: ProductType, currentImage: string }) {
+function DirectEnquirySection({
+  product,
+  currentImage,
+  onShowToast,
+}: {
+  product: ProductType;
+  currentImage: string;
+  onShowToast: (msg: string) => void;
+}) {
   const [showForm, setShowForm] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [customerContact, setCustomerContact] = useState("");
   const [customMsg, setCustomMsg] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isSent, setIsSent] = useState(false);
+  const [instaCopied, setInstaCopied] = useState(false);
 
   // Reset view when switching to a different product
   useEffect(() => {
     setShowForm(false);
     setIsSent(false);
+    setInstaCopied(false);
   }, [product._id]);
 
   const handleQuickOptionClick = (optionText: string) => {
     setCustomMsg(prev => (prev ? `${prev}, ${optionText}` : optionText));
   };
 
-  // Copy single product details & open Instagram DM
+  // Silent Copy single product details + Button Animation + Compact Toast + Open Instagram DM
   const handleProductInstagramDM = async () => {
     const priceText = product.price && product.price.trim() !== '' ? `\nPrice: ${formatPrice(product.price)}` : '';
     const link = `${window.location.origin}${window.location.pathname}?product=${product._id}`;
@@ -1028,12 +1104,20 @@ function DirectEnquirySection({ product, currentImage }: { product: ProductType,
 
     try {
       await navigator.clipboard.writeText(msg);
-      alert("Product details copied! Just paste it in Instagram DM.");
     } catch {
-      prompt("Copy this message & paste in Instagram DM:", msg);
+      // Fallback ignored for silent UX
     }
 
-    window.open(`https://ig.me/m/${INSTAGRAM_USERNAME}`, '_blank', 'noopener,noreferrer');
+    setInstaCopied(true);
+    onShowToast("Details copied — paste in Instagram DM");
+
+    setTimeout(() => {
+      window.open(`https://ig.me/m/${INSTAGRAM_USERNAME}`, '_blank', 'noopener,noreferrer');
+    }, 800);
+
+    setTimeout(() => {
+      setInstaCopied(false);
+    }, 2500);
   };
 
   const handleSubmitEnquiry = async (e: React.FormEvent) => {
@@ -1066,11 +1150,11 @@ function DirectEnquirySection({ product, currentImage }: { product: ProductType,
         setCustomerContact("");
         setCustomMsg("");
       } else {
-        alert("Could not send enquiry right now. Please try again.");
+        onShowToast("Could not send enquiry. Try again.");
       }
     } catch (error) {
       console.error("Enquiry submit error:", error);
-      alert("Something went wrong. Please try again.");
+      onShowToast("Something went wrong. Try again.");
     } finally {
       setIsSending(false);
     }
@@ -1111,9 +1195,20 @@ function DirectEnquirySection({ product, currentImage }: { product: ProductType,
         <button
           type="button"
           onClick={handleProductInstagramDM}
-          className="flex-1 py-3.5 bg-white text-[#4a2c2a] border border-[#4a2c2a] text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#fceceb] transition-all duration-300 flex items-center justify-center gap-2 rounded-xl"
+          className={`flex-1 py-3.5 border text-xs sm:text-sm tracking-widest uppercase font-bold transition-all duration-300 flex items-center justify-center gap-2 rounded-xl ${
+            instaCopied
+              ? 'bg-[#a35d58] text-white border-[#a35d58] shadow-md'
+              : 'bg-white text-[#4a2c2a] border-[#4a2c2a] hover:bg-[#fceceb]'
+          }`}
         >
-          Instagram DM
+          {instaCopied ? (
+            <span>✓ Copied! Opening...</span>
+          ) : (
+            <>
+              <InstagramIcon className="w-4 h-4" />
+              <span>Instagram DM</span>
+            </>
+          )}
         </button>
       </div>
     );
