@@ -274,6 +274,27 @@ export default function HomePage() {
     }
   };
 
+  // Copy saved items list & open Instagram DM
+  const handleWishlistInstagramDM = async () => {
+    if (wishlistProducts.length === 0) return;
+
+    let msg = `Hi UP's Creation! I'm interested in these ${wishlistProducts.length} saved items:\n\n`;
+    wishlistProducts.forEach((item, idx) => {
+      const priceText = item.price && item.price.trim() !== '' ? ` (${formatPrice(item.price)})` : '';
+      const link = `${window.location.origin}${window.location.pathname}?product=${item._id}`;
+      msg += `${idx + 1}. ${item.name}${priceText}\n   ${link}\n`;
+    });
+
+    try {
+      await navigator.clipboard.writeText(msg.trim());
+      alert("Saved items list copied! Just paste it in Instagram DM.");
+    } catch {
+      prompt("Copy this list & paste in Instagram DM:", msg.trim());
+    }
+
+    window.open(`https://ig.me/m/${INSTAGRAM_USERNAME}`, '_blank', 'noopener,noreferrer');
+  };
+
   // Submit Custom Order Enquiry to Admin Dashboard (/api/enquiries)
   const handleCustomOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -815,7 +836,7 @@ export default function HomePage() {
                       onChange={(e) => setWishlistNote(e.target.value)}
                       className="p-2.5 bg-white border border-[#eed6d3] rounded-lg text-xs outline-none focus:border-[#a35d58] text-[#4a2c2a]"
                     />
-                                        <button
+                    <button
                       type="submit"
                       disabled={wishlistSending}
                       className="w-full py-3 bg-[#4a2c2a] text-white text-xs tracking-widest uppercase font-bold hover:bg-[#a35d58] transition-all duration-300 shadow-md rounded-xl disabled:opacity-50"
@@ -823,14 +844,13 @@ export default function HomePage() {
                       {wishlistSending ? 'Sending...' : `Send Enquiry for All (${wishlistProducts.length})`}
                     </button>
 
-                    <a
-                      href={`https://ig.me/m/${INSTAGRAM_USERNAME}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={handleWishlistInstagramDM}
                       className="w-full py-2.5 text-center bg-white border border-[#eed6d3] text-[#4a2c2a] text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-[#fceceb] transition-all"
                     >
-                      DM Saved List on Instagram
-                    </a>
+                      Copy List &amp; DM on Instagram
+                    </button>
 
                   </form>
                 )}
@@ -840,7 +860,7 @@ export default function HomePage() {
         </div>
       )}
 
-            {/* POPUP MODAL */}
+      {/* POPUP MODAL */}
       {selectedProduct && (
         <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/60 backdrop-blur-md p-2 sm:p-6 md:p-10 md:flex md:items-center md:justify-center transition-opacity duration-300">
           <div className="bg-white rounded-2xl w-full max-w-5xl mx-auto my-2 md:my-0 md:max-h-[92vh] block md:flex md:flex-row relative shadow-2xl md:overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-300">
@@ -1000,6 +1020,22 @@ function DirectEnquirySection({ product, currentImage }: { product: ProductType,
     setCustomMsg(prev => (prev ? `${prev}, ${optionText}` : optionText));
   };
 
+  // Copy single product details & open Instagram DM
+  const handleProductInstagramDM = async () => {
+    const priceText = product.price && product.price.trim() !== '' ? `\nPrice: ${formatPrice(product.price)}` : '';
+    const link = `${window.location.origin}${window.location.pathname}?product=${product._id}`;
+    const msg = `Hi UP's Creation! I want to enquire about:\n\nProduct: ${product.name}${priceText}\nLink: ${link}`;
+
+    try {
+      await navigator.clipboard.writeText(msg);
+      alert("Product details copied! Just paste it in Instagram DM.");
+    } catch {
+      prompt("Copy this message & paste in Instagram DM:", msg);
+    }
+
+    window.open(`https://ig.me/m/${INSTAGRAM_USERNAME}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleSubmitEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSending(true);
@@ -1072,14 +1108,13 @@ function DirectEnquirySection({ product, currentImage }: { product: ProductType,
           Enquire Now
         </button>
 
-        <a
-          href={`https://ig.me/m/${INSTAGRAM_USERNAME}`}
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
+          onClick={handleProductInstagramDM}
           className="flex-1 py-3.5 bg-white text-[#4a2c2a] border border-[#4a2c2a] text-xs sm:text-sm tracking-widest uppercase font-bold hover:bg-[#fceceb] transition-all duration-300 flex items-center justify-center gap-2 rounded-xl"
         >
           Instagram DM
-        </a>
+        </button>
       </div>
     );
   }
@@ -1174,4 +1209,3 @@ function DirectEnquirySection({ product, currentImage }: { product: ProductType,
     </form>
   );
 }
-
